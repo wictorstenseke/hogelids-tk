@@ -14,10 +14,12 @@ import { BookingForm } from './BookingForm'
 import { useIsDesktop } from '../../lib/useIsDesktop'
 import type { AuthUser } from '../../lib/useAuth'
 
-const { mockCreateGuestBooking, mockCreateMemberBooking } = vi.hoisted(() => ({
-  mockCreateGuestBooking: vi.fn(),
-  mockCreateMemberBooking: vi.fn(),
-}))
+const { mockCreateGuestBooking, mockCreateMemberBooking, mockListMemberNames } =
+  vi.hoisted(() => ({
+    mockCreateGuestBooking: vi.fn(),
+    mockCreateMemberBooking: vi.fn(),
+    mockListMemberNames: vi.fn(),
+  }))
 
 vi.mock('../../lib/firebase', () => ({ db: {} }))
 
@@ -88,9 +90,9 @@ vi.mock('../../services/LadderService', () => ({
   createLadderMatch: vi.fn(),
 }))
 
-vi.mock('../../services/UserService', () => ({
-  USERS_QUERY_KEY: ['users'],
-  listAllUsers: vi.fn(),
+vi.mock('../../services/MemberNamesService', () => ({
+  MEMBER_NAMES_QUERY_KEY: ['memberNames'],
+  listMemberNames: mockListMemberNames,
 }))
 
 // Stand-in for the mobile drawer: one button that confirms a fixed slot.
@@ -332,6 +334,43 @@ describe('BookingForm', () => {
       client.getQueryData<BookingWithId[]>(BOOKINGS_QUERY_KEY)?.[0]
     ).not.toHaveProperty('ownerEmail')
     expect(localStorage.getItem('htk_guest_booking_ids')).toBeNull()
+  })
+
+  it('offers the other members as opponents, from the name list', async () => {
+    mockListMemberNames.mockResolvedValue([
+      { uid: 'uid-1', displayName: 'Bo Ek' },
+      { uid: 'uid-2', displayName: 'Cia Al' },
+    ])
+    mockCreateMemberBooking.mockResolvedValue('booking-member')
+    renderWithQueryClient(
+      <BookingHarness
+        user={{
+          uid: 'uid-1',
+          email: 'member@example.com',
+          displayName: 'Bo Ek',
+        }}
+      />
+    )
+
+    const user = userEvent.setup()
+    fillDesktopSlot()
+    await user.click(screen.getByRole('button', { name: 'Välj motspelare' }))
+    await user.click(await screen.findByRole('button', { name: 'Cia Al' }))
+    // The member booking never offers the member themself as opponent.
+    expect(
+      screen.queryByRole('button', { name: 'Bo Ek' })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Boka bana' }))
+
+    await waitFor(() => {
+      expect(mockCreateMemberBooking).toHaveBeenCalledWith(
+        'uid-1',
+        'Bo Ek',
+        SLOT_START,
+        SLOT_END,
+        { uid: 'uid-2', displayName: 'Cia Al' }
+      )
+    })
   })
 
   describe('mobile', () => {

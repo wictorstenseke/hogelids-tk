@@ -78,7 +78,8 @@ service cloud.firestore {
     }
 
     // User profiles
-    // - Authenticated users can read any profile
+    // - A profile holds e-mail and phone: only its owner and admins read it.
+    //   What other members may see is the name, in memberNames below.
     // - Users can create their own profile, but only with role 'user'
     // - Users can update their own profile, but never their own role
     // - Superusers can update any profile (e.g. role changes)
@@ -88,7 +89,8 @@ service cloud.firestore {
     // panel (isAdmin/isSuperuser above, and the Cloud Functions read it too),
     // so it must never be writable by the document's owner.
     match /users/{uid} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null
+                  && (request.auth.uid == uid || isAdmin());
       allow create: if request.auth != null
                     && request.auth.uid == uid
                     && roleOf(request.resource.data) == 'user';
@@ -96,6 +98,24 @@ service cloud.firestore {
                     || (request.auth != null
                         && request.auth.uid == uid
                         && roleOf(request.resource.data) == roleOf(resource.data));
+      allow delete: if false;
+    }
+
+    // Member name list — the part of a profile other members may see
+    // (opponent picker, name fallback for old ladder rows).
+    // - Signed-in members can read it
+    // - An entry holds displayName and nothing else, and must equal the
+    //   owner's profile name. getAfter() sees the profile as written in the
+    //   same batch, so sign-up and a name change write both atomically.
+    // - Nobody deletes entries from the client
+    match /memberNames/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+                            && request.auth.uid == uid
+                            && request.resource.data.keys().hasOnly(['displayName'])
+                            && request.resource.data.displayName is string
+                            && request.resource.data.displayName
+                                 == getAfter(/databases/$(database)/documents/users/$(uid)).data.displayName;
       allow delete: if false;
     }
 

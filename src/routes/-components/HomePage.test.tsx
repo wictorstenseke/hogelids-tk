@@ -80,9 +80,9 @@ vi.mock('../../services/LadderService', () => ({
   createLadderMatch: vi.fn(() => Promise.resolve('mock-id')),
 }))
 
-vi.mock('../../services/UserService', () => ({
-  USERS_QUERY_KEY: ['users'],
-  listAllUsers: vi.fn(() => new Promise(() => {})),
+vi.mock('../../services/MemberNamesService', () => ({
+  MEMBER_NAMES_QUERY_KEY: ['memberNames'],
+  listMemberNames: vi.fn(() => new Promise(() => {})),
 }))
 
 vi.mock('../../lib/useRole', () => ({

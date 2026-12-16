@@ -3,6 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const {
   mockGetDoc,
   mockUpdateDoc,
+  mockBatchUpdate,
+  mockBatchSet,
+  mockBatchCommit,
+  mockWriteBatch,
   mockDoc,
   mockUpdateAuthProfile,
   mockReload,
@@ -15,6 +19,10 @@ const {
   return {
     mockGetDoc: vi.fn(),
     mockUpdateDoc: vi.fn(),
+    mockBatchUpdate: vi.fn(),
+    mockBatchSet: vi.fn(),
+    mockBatchCommit: vi.fn(),
+    mockWriteBatch: vi.fn(),
     mockDoc: vi.fn((...args: unknown[]) => args),
     mockUpdateAuthProfile: vi.fn(),
     mockReload: vi.fn(),
@@ -41,6 +49,7 @@ vi.mock('firebase/firestore', async () => {
   return {
     getDoc: mockGetDoc,
     updateDoc: mockUpdateDoc,
+    writeBatch: mockWriteBatch,
     doc: mockDoc,
     Timestamp: actual.Timestamp,
   }
@@ -64,6 +73,12 @@ const fakeTimestamp = {
 beforeEach(() => {
   vi.clearAllMocks()
   mockUpdateDoc.mockResolvedValue(undefined)
+  mockWriteBatch.mockReturnValue({
+    update: mockBatchUpdate,
+    set: mockBatchSet,
+    commit: mockBatchCommit,
+  })
+  mockBatchCommit.mockResolvedValue(undefined)
   mockUpdateAuthProfile.mockResolvedValue(undefined)
   mockReload.mockResolvedValue(undefined)
   mockCallable.mockResolvedValue({ data: { ok: true } })
@@ -71,22 +86,52 @@ beforeEach(() => {
 })
 
 describe('updateProfile', () => {
-  it('calls updateDoc with the correct ref and fields (displayName + phone)', async () => {
+  it('saves a new name to the profile and the public name entry in one batch', async () => {
     await updateProfile('uid-123', { displayName: 'Anna', phone: '0701234567' })
 
-    expect(mockDoc).toHaveBeenCalledWith({}, 'users', 'uid-123')
-    expect(mockUpdateDoc).toHaveBeenCalledWith(expect.anything(), {
+    expect(mockBatchUpdate).toHaveBeenCalledWith([{}, 'users', 'uid-123'], {
       displayName: 'Anna',
       phone: '0701234567',
     })
+    expect(mockBatchSet).toHaveBeenCalledWith([{}, 'memberNames', 'uid-123'], {
+      displayName: 'Anna',
+    })
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1)
+    expect(mockUpdateDoc).not.toHaveBeenCalled()
   })
 
-  it('calls updateDoc with only displayName when phone is not provided', async () => {
+  it('saves only the name when phone is not provided', async () => {
     await updateProfile('uid-456', { displayName: 'Björn' })
 
-    expect(mockUpdateDoc).toHaveBeenCalledWith(expect.anything(), {
+    expect(mockBatchUpdate).toHaveBeenCalledWith(expect.anything(), {
       displayName: 'Björn',
     })
+    expect(mockBatchSet).toHaveBeenCalledWith([{}, 'memberNames', 'uid-456'], {
+      displayName: 'Björn',
+    })
+  })
+
+  it('never saves an e-mail address as the member name', async () => {
+    authMock.currentUser = { uid: 'uid-123', displayName: 'Old Name' }
+
+    await updateProfile('uid-123', { displayName: 'anna@example.com' })
+
+    expect(mockBatchUpdate).toHaveBeenCalledWith(expect.anything(), {
+      displayName: 'anna',
+    })
+    expect(mockBatchSet).toHaveBeenCalledWith(expect.anything(), {
+      displayName: 'anna',
+    })
+    expect(mockUpdateAuthProfile).toHaveBeenCalledWith(authMock.currentUser, {
+      displayName: 'anna',
+    })
+  })
+
+  it('leaves the public name entry alone when only the phone changes', async () => {
+    await updateProfile('uid-789', { phone: '0709876543' })
+
+    expect(mockWriteBatch).not.toHaveBeenCalled()
+    expect(mockBatchSet).not.toHaveBeenCalled()
   })
 
   it('calls updateDoc with only phone when displayName is not provided', async () => {
