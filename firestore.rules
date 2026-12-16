@@ -24,11 +24,27 @@ service cloud.firestore {
       return !request.resource.data.keys().hasAny(['ladderId']);
     }
 
+    // A signed-in member turning a guest booking into their own member
+    // booking, touching nothing but the three ownership fields. Times, slot
+    // locks and ladder fields can never change from the client.
+    function isGuestBookingClaim() {
+      return request.auth != null
+        && resource.data.type == 'guest'
+        && request.resource.data.type == 'member'
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerDisplayName is string
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['type', 'ownerUid', 'ownerDisplayName']);
+    }
+
     // Bookings
     // - Anyone can read and create bookings (guests book without auth)
     // - Anyone can delete guest bookings
     // - Members can delete their own member bookings
-    // - Authenticated users can update bookings (migration: reassign guest → member)
+    // - The only client update is a member claiming a guest booking as their
+    //   own (MigrationService, at sign-up / sign-in). Everything else that
+    //   changes a booking — ladder results, name sync — runs in Cloud
+    //   Functions, which bypass these rules.
     //
     // NOTE: settings/app.bookingEnabled and ladders/<id>.tournamentStartsAt are
     // enforced client-side only (HomePage / StegenPage / AiConfirmationCard
@@ -44,7 +60,7 @@ service cloud.firestore {
                         && (request.auth.uid == resource.data.ownerUid
                             || request.auth.uid == resource.data.playerAId
                             || request.auth.uid == resource.data.playerBId));
-      allow update: if request.auth != null;
+      allow update: if isGuestBookingClaim();
     }
 
     // Deterministic 15-minute slot locks written in the same transaction as
