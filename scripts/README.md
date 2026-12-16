@@ -22,6 +22,13 @@ npm run archive:build
 
 Then commit `public/history-archive.json`.
 
+**Privacy:** the file is committed to a public repo and served to every
+visitor. `buildArchive` therefore drops owner e-mails (except the legacy
+import markers) and ladder phone numbers, and cuts a display name that is an
+e-mail down to the part before the `@`. Add new fields to the archive
+field-by-field in `src/lib/historyArchive.ts` — never copy a Firestore
+document through as is.
+
 **Override project (default `hogelids-tk-prod`):**
 
 ```bash
