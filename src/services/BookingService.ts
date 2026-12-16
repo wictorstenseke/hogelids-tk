@@ -155,8 +155,7 @@ export function mapBookingSnapshot(
     endTime: data['endTime'] as Timestamp,
     createdAt: data['createdAt'] as Timestamp,
     slotLocks: (data['slotLocks'] ?? undefined) as
-      | BookingSlotLock[]
-      | undefined,
+      BookingSlotLock[] | undefined,
     ...(data['ladderId']
       ? {
           ladderId: data['ladderId'] as string,
@@ -165,8 +164,7 @@ export function mapBookingSnapshot(
           playerAName: data['playerAName'] as string,
           playerBName: data['playerBName'] as string,
           ladderStatus: (data['ladderStatus'] ?? 'planned') as
-            | 'planned'
-            | 'completed',
+            'planned' | 'completed',
           winnerId: (data['winnerId'] ?? null) as string | null,
           ladderComment: (data['ladderComment'] ?? null) as string | null,
         }
