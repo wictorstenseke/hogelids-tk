@@ -52,13 +52,51 @@ function tsToArchived(ts: Timestamp): ArchivedTimestamp {
   return { seconds: ts.seconds, nanoseconds: ts.nanoseconds }
 }
 
+// The archive is committed to a public repo and served to every visitor, so
+// it must never carry a way to contact someone. Everything written to it goes
+// through the helpers below.
+
+// Placeholders written by the legacy import — not real addresses. The history
+// UI filters on them, so they are the only owner e-mails allowed through.
+const LEGACY_OWNER_EMAILS = new Set(['imported@htk.se', 'migrated@htk.se'])
+
+const NAME_FALLBACK = 'Gäst'
+
+function archivedOwnerEmail(email: string): string {
+  return LEGACY_OWNER_EMAILS.has(email) ? email : ''
+}
+
+// Guest bookings used the guest's e-mail as display name, and member names
+// fall back to the e-mail when a profile has none. Keep what is before the
+// "@" so the row still reads as a name.
+function archivedName<T extends string | undefined>(name: T): T {
+  if (typeof name !== 'string') return name
+  const at = name.indexOf('@')
+  if (at === -1) return name
+  return (name.slice(0, at).trim() || NAME_FALLBACK) as T
+}
+
+// Field-by-field on purpose: a field added to LadderParticipant later (like
+// phone was) stays out of the archive until someone lists it here.
+function participantToArchived(p: LadderParticipant): LadderParticipant {
+  return {
+    uid: p.uid,
+    displayName: archivedName(p.displayName),
+    position: p.position,
+    wins: p.wins,
+    losses: p.losses,
+    paused: p.paused,
+    ...(p.inPool !== undefined ? { inPool: p.inPool } : {}),
+  }
+}
+
 function bookingToArchived(b: BookingWithId): ArchivedBooking {
   const base: ArchivedBooking = {
     id: b.id,
     type: b.type,
-    ownerEmail: b.ownerEmail,
+    ownerEmail: archivedOwnerEmail(b.ownerEmail),
     ownerUid: b.ownerUid,
-    ownerDisplayName: b.ownerDisplayName,
+    ownerDisplayName: archivedName(b.ownerDisplayName),
     startTime: tsToArchived(b.startTime),
     endTime: tsToArchived(b.endTime),
     createdAt: tsToArchived(b.createdAt),
@@ -67,12 +105,12 @@ function bookingToArchived(b: BookingWithId): ArchivedBooking {
     base.ladderId = b.ladderId
     base.playerAId = b.playerAId
     base.playerBId = b.playerBId
-    base.playerAName = b.playerAName
-    base.playerBName = b.playerBName
+    base.playerAName = archivedName(b.playerAName)
+    base.playerBName = archivedName(b.playerBName)
   }
   if (b.opponentUid) {
     base.opponentUid = b.opponentUid
-    base.opponentDisplayName = b.opponentDisplayName
+    base.opponentDisplayName = archivedName(b.opponentDisplayName)
   }
   return base
 }
@@ -89,7 +127,7 @@ function ladderToArchived(l: Ladder): ArchivedLadder {
       : null,
     createdAt: tsToArchived(l.createdAt),
     completedAt: l.completedAt ? tsToArchived(l.completedAt) : null,
-    participants: l.participants,
+    participants: l.participants.map(participantToArchived),
   }
 }
 

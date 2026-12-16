@@ -6,6 +6,7 @@ import {
   HISTORY_ARCHIVE_VERSION,
 } from './historyArchive'
 import type { BookingWithId } from '../services/BookingService'
+import type { Ladder, LadderParticipant } from '../services/LadderService'
 
 function mkBooking(
   overrides: { endTime: Date; id: string } & Omit<
@@ -173,5 +174,205 @@ describe('archive shape (consumed by historyStats)', () => {
     )
     const restored = archivedToBooking(archive.bookings[0])
     expect(restored.endTime.toDate().getFullYear()).toBe(2024)
+  })
+})
+
+function mkLadder(participants: LadderParticipant[]): Ladder {
+  const ts = Timestamp.fromDate(new Date('2026-09-01T10:00:00Z'))
+  return {
+    id: 'ladder-2026',
+    name: 'Stegen 2026',
+    year: 2026,
+    status: 'completed',
+    joinOpensAt: null,
+    tournamentStartsAt: null,
+    createdAt: ts,
+    completedAt: ts,
+    participants,
+  }
+}
+
+// The archive is committed to a public repo and served to every visitor, so
+// nothing in it may identify how to contact a person.
+describe('buildArchive keeps contact details out of the public archive', () => {
+  const END_2026 = new Date('2026-06-01T10:00:00Z')
+
+  it('drops a real owner e-mail', () => {
+    const archive = buildArchive(
+      [
+        mkBooking({
+          id: 'm',
+          endTime: END_2026,
+          ownerEmail: 'anna.berg@gmail.com',
+          ownerDisplayName: 'Anna Berg',
+        }),
+      ],
+      2027
+    )
+    expect(archive.bookings[0].ownerEmail).toBe('')
+    expect(archive.bookings[0].ownerDisplayName).toBe('Anna Berg')
+  })
+
+  it.each(['imported@htk.se', 'migrated@htk.se'])(
+    'keeps the legacy marker %s so history can still filter on it',
+    (marker) => {
+      const archive = buildArchive(
+        [mkBooking({ id: 'legacy', endTime: END_2026, ownerEmail: marker })],
+        2027
+      )
+      expect(archive.bookings[0].ownerEmail).toBe(marker)
+    }
+  )
+
+  it.each([
+    ['wictor@mail.se', 'wictor'],
+    ['anna.berg@gmail.com', 'anna.berg'],
+    ['  Erik@Hotmail.com ', 'Erik'],
+    ['@mail.se', 'Gäst'],
+    ['Anna Berg', 'Anna Berg'],
+  ])('shows guest name %j as %j', (stored, shown) => {
+    const archive = buildArchive(
+      [
+        mkBooking({
+          id: 'g',
+          endTime: END_2026,
+          type: 'guest',
+          ownerEmail: 'wictor@mail.se',
+          ownerDisplayName: stored,
+        }),
+      ],
+      2027
+    )
+    expect(archive.bookings[0].ownerDisplayName).toBe(shown)
+  })
+
+  it('cuts e-mails out of ladder player names', () => {
+    const archive = buildArchive(
+      [
+        mkBooking({
+          id: 'l',
+          endTime: END_2026,
+          ladderId: 'ladder-2026',
+          playerAId: 'pa',
+          playerBId: 'pb',
+          playerAName: 'kalle@mail.se',
+          playerBName: 'Bob',
+        }),
+      ],
+      2027
+    )
+    expect(archive.bookings[0].playerAName).toBe('kalle')
+    expect(archive.bookings[0].playerBName).toBe('Bob')
+  })
+
+  it('cuts e-mails out of opponent names', () => {
+    const archive = buildArchive(
+      [
+        mkBooking({
+          id: 'o',
+          endTime: END_2026,
+          opponentUid: 'uid-erik',
+          opponentDisplayName: 'erik@mail.se',
+        }),
+      ],
+      2027
+    )
+    expect(archive.bookings[0].opponentDisplayName).toBe('erik')
+  })
+
+  it('removes phone numbers from completed ladder participants', () => {
+    const archive = buildArchive([], 2027, [
+      mkLadder([
+        {
+          uid: 'u1',
+          displayName: 'Anna Berg',
+          phone: '0701234567',
+          position: 1,
+          wins: 3,
+          losses: 1,
+          paused: false,
+        },
+      ]),
+    ])
+    expect(archive.completedLadders[0].participants).toEqual([
+      {
+        uid: 'u1',
+        displayName: 'Anna Berg',
+        position: 1,
+        wins: 3,
+        losses: 1,
+        paused: false,
+      },
+    ])
+  })
+
+  it('cuts e-mails out of ladder participant names', () => {
+    const archive = buildArchive([], 2027, [
+      mkLadder([
+        {
+          uid: 'u2',
+          displayName: 'kalle@mail.se',
+          position: 2,
+          wins: 0,
+          losses: 0,
+          paused: false,
+          inPool: true,
+        },
+      ]),
+    ])
+    expect(archive.completedLadders[0].participants[0].displayName).toBe(
+      'kalle'
+    )
+    expect(archive.completedLadders[0].participants[0].inPool).toBe(true)
+  })
+
+  it('writes no e-mail address or phone number anywhere in the file', () => {
+    const archive = buildArchive(
+      [
+        mkBooking({
+          id: 'guest',
+          endTime: END_2026,
+          type: 'guest',
+          ownerEmail: 'guest@mail.se',
+          ownerDisplayName: 'guest@mail.se',
+        }),
+        mkBooking({
+          id: 'match',
+          endTime: END_2026,
+          ownerEmail: 'owner@mail.se',
+          ownerDisplayName: 'owner@mail.se',
+          ladderId: 'ladder-2026',
+          playerAId: 'pa',
+          playerBId: 'pb',
+          playerAName: 'a@mail.se',
+          playerBName: 'b@mail.se',
+        }),
+        mkBooking({
+          id: 'friendly',
+          endTime: END_2026,
+          ownerEmail: 'owner@mail.se',
+          opponentUid: 'uid-x',
+          opponentDisplayName: 'x@mail.se',
+        }),
+      ],
+      2027,
+      [
+        mkLadder([
+          {
+            uid: 'u1',
+            displayName: 'p@mail.se',
+            phone: '0701234567',
+            position: 1,
+            wins: 0,
+            losses: 0,
+            paused: false,
+          },
+        ]),
+      ]
+    )
+    const file = JSON.stringify(archive)
+    expect(file).not.toContain('@')
+    expect(file).not.toContain('0701234567')
+    expect(file).not.toContain('phone')
   })
 })
