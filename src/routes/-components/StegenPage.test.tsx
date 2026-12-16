@@ -7,12 +7,17 @@ import { getProfile } from '../../services/ProfileService'
 import { getActiveLadder, type Ladder } from '../../services/LadderService'
 import { StegenPage } from './StegenPage'
 
-const { mockGetActiveLadder, mockGetLadderMatches, mockGetProfile } =
-  vi.hoisted(() => ({
-    mockGetActiveLadder: vi.fn(),
-    mockGetLadderMatches: vi.fn(() => Promise.resolve([])),
-    mockGetProfile: vi.fn(),
-  }))
+const {
+  mockGetActiveLadder,
+  mockGetLadderMatches,
+  mockGetProfile,
+  mockGetMemberName,
+} = vi.hoisted(() => ({
+  mockGetActiveLadder: vi.fn(),
+  mockGetLadderMatches: vi.fn(() => Promise.resolve([])),
+  mockGetProfile: vi.fn(),
+  mockGetMemberName: vi.fn(),
+}))
 
 vi.mock('../../lib/useAuth', () => ({
   useAuth: vi.fn(),
@@ -51,6 +56,11 @@ vi.mock('../../lib/GuestSession', () => ({
 vi.mock('../../services/ProfileService', () => ({
   PROFILE_QUERY_KEY: 'profile',
   getProfile: mockGetProfile,
+}))
+
+vi.mock('../../services/MemberNamesService', () => ({
+  MEMBER_NAMES_QUERY_KEY: ['memberNames'],
+  getMemberName: mockGetMemberName,
 }))
 
 vi.mock('../../services/LadderService', () => ({
@@ -150,26 +160,98 @@ function renderWithQueryClient(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
+function ladderWith(
+  participants: Array<{
+    uid: string
+    displayName: string
+    phone: string | null
+  }>
+): Ladder {
+  return {
+    ...activeLadder,
+    participants: participants.map((p, i) => ({
+      ...p,
+      position: i + 1,
+      wins: 0,
+      losses: 0,
+      paused: false,
+    })),
+  }
+}
+
 describe('StegenPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(useAuth).mockReturnValue({ user: signedInUser, loading: false })
     vi.mocked(getActiveLadder).mockResolvedValue(activeLadder)
     vi.mocked(getProfile).mockResolvedValue({
-      uid: 'user-2',
-      email: 'anna@example.com',
-      displayName: 'Anna',
-      phone: '070 - 222 22 22',
+      uid: 'user-1',
+      email: 'player@example.com',
+      displayName: 'Current Player',
+      phone: '070 - 111 11 11',
       createdAt: fakeTimestamp(),
       role: 'user',
     })
+    mockGetMemberName.mockResolvedValue(null)
   })
 
-  it('uses profile phone as fallback when ladder participant phone snapshot is empty', async () => {
+  it('shows the phone number saved on the ladder row', async () => {
+    vi.mocked(getActiveLadder).mockResolvedValue(
+      ladderWith([
+        { uid: 'user-1', displayName: 'Current Player', phone: null },
+        { uid: 'user-2', displayName: 'Anna', phone: '070 - 222 22 22' },
+      ])
+    )
+
     renderWithQueryClient(<StegenPage />)
 
     expect(
       await screen.findByRole('button', { name: 'Telefonnummer för Anna' })
     ).toHaveTextContent('070 - 222 22 22')
+  })
+
+  it("never reads another member's profile, also when their ladder row lacks name or phone", async () => {
+    vi.mocked(getActiveLadder).mockResolvedValue(
+      ladderWith([
+        { uid: 'user-1', displayName: 'Current Player', phone: null },
+        { uid: 'user-2', displayName: 'Anna', phone: null },
+        { uid: 'user-3', displayName: '', phone: null },
+      ])
+    )
+    mockGetMemberName.mockResolvedValue({
+      uid: 'user-3',
+      displayName: 'Cecilia',
+    })
+
+    renderWithQueryClient(<StegenPage />)
+
+    await screen.findByText('Cecilia')
+    expect(vi.mocked(getProfile).mock.calls.length).toBeGreaterThan(0)
+    for (const [uid] of vi.mocked(getProfile).mock.calls) {
+      expect(uid).toBe('user-1')
+    }
+    expect(
+      screen.queryByRole('button', { name: 'Telefonnummer för Anna' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('takes a name missing from the ladder row from the member name list', async () => {
+    vi.mocked(getActiveLadder).mockResolvedValue(
+      ladderWith([
+        { uid: 'user-1', displayName: 'Current Player', phone: null },
+        { uid: 'user-2', displayName: 'Anna', phone: null },
+        { uid: 'user-3', displayName: '', phone: null },
+      ])
+    )
+    mockGetMemberName.mockResolvedValue({
+      uid: 'user-3',
+      displayName: 'Cecilia',
+    })
+
+    renderWithQueryClient(<StegenPage />)
+
+    expect(await screen.findByText('Cecilia')).toBeInTheDocument()
+    expect(mockGetMemberName).toHaveBeenCalledTimes(1)
+    expect(mockGetMemberName).toHaveBeenCalledWith('user-3')
   })
 })

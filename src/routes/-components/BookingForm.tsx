@@ -17,7 +17,10 @@ import {
 } from '../../services/BookingService'
 import { formatTimeDisplay } from '../../lib/formatTimeDisplay'
 import { createLadderMatch } from '../../services/LadderService'
-import { listAllUsers, USERS_QUERY_KEY } from '../../services/UserService'
+import {
+  listMemberNames,
+  MEMBER_NAMES_QUERY_KEY,
+} from '../../services/MemberNamesService'
 import type { AuthUser } from '../../lib/useAuth'
 import { MenuSelect, type MenuSelectOption } from './MenuSelect'
 
@@ -145,30 +148,31 @@ export function BookingForm({
 
   const showOpponentField = !!user && !ladderMeta
 
-  const usersQuery = useQuery({
-    queryKey: USERS_QUERY_KEY,
-    queryFn: listAllUsers,
+  // Names only: other members' profiles (e-mail, phone) are not readable.
+  const memberNamesQuery = useQuery({
+    queryKey: MEMBER_NAMES_QUERY_KEY,
+    queryFn: listMemberNames,
     enabled: showOpponentField && (opponentPickerOpen || drawerOpen),
     staleTime: 5 * 60 * 1000,
   })
 
   const opponentOptions = useMemo<MenuSelectOption[]>(() => {
-    const list = usersQuery.data ?? []
+    const list = memberNamesQuery.data ?? []
     return [
       { value: '', label: 'Ingen motspelare' },
       ...list
-        .filter((u) => u.uid !== user?.uid)
-        .map((u) => ({ value: u.uid, label: u.displayName })),
+        .filter((m) => m.uid !== user?.uid)
+        .map((m) => ({ value: m.uid, label: m.displayName })),
     ]
-  }, [usersQuery.data, user?.uid])
+  }, [memberNamesQuery.data, user?.uid])
 
   function handleOpponentChange(uid: string) {
     if (!uid) {
       setOpponent(null)
       return
     }
-    const u = usersQuery.data?.find((x) => x.uid === uid)
-    if (u) setOpponent({ uid: u.uid, displayName: u.displayName })
+    const m = memberNamesQuery.data?.find((x) => x.uid === uid)
+    if (m) setOpponent({ uid: m.uid, displayName: m.displayName })
   }
 
   const resolvedDesktopInterval =

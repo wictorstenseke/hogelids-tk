@@ -1,6 +1,10 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Timestamp } from 'firebase/firestore'
 import { getProfile, PROFILE_QUERY_KEY } from '../../services/ProfileService'
+import {
+  getMemberName,
+  MEMBER_NAMES_QUERY_KEY,
+} from '../../services/MemberNamesService'
 
 import {
   IconPhoneOff,
@@ -135,9 +139,7 @@ interface RankingsTableProps {
   /** När satt: visar "Gå med i stegen" i tom lista (under text) eller ovanför listan om andra redan gått med. */
   onJoin?: () => void
   isJoining?: boolean
-  /** Profile phone per uid — legacy fallback when ladder snapshot is missing. */
-  phonesByUid?: Record<string, string | null>
-  /** Profile displayName per uid — legacy fallback when ladder snapshot is missing. */
+  /** Member name per uid — legacy fallback when ladder snapshot is missing. */
   displayNamesByUid?: Record<string, string>
 }
 
@@ -181,15 +183,14 @@ function MissingPhoneIcon({
   )
 }
 
-/** Ladder snapshot is the read model; profile is only fallback for legacy rows. */
+/**
+ * The ladder snapshot is the only source: other members' profiles are private.
+ * Cloud Functions copy the phone in on join and on every profile save.
+ */
 function resolveParticipantPhoneDisplay(
-  participant: LadderParticipant,
-  phonesByUid: Record<string, string | null> | undefined
+  participant: LadderParticipant
 ): string | null {
-  const fromLadder = participant.phone?.trim()
-  if (fromLadder) return fromLadder
-  const fromProfile = phonesByUid?.[participant.uid]?.trim()
-  return fromProfile || null
+  return participant.phone?.trim() || null
 }
 
 function resolveParticipantDisplayName(
@@ -212,7 +213,6 @@ function RankingsTable({
   isCompleted,
   onJoin,
   isJoining = false,
-  phonesByUid,
   displayNamesByUid,
 }: RankingsTableProps) {
   const active = getActiveParticipants(ladder.participants)
@@ -274,10 +274,7 @@ function RankingsTable({
               participant,
               displayNamesByUid
             )
-            const phoneDisplay = resolveParticipantPhoneDisplay(
-              participant,
-              phonesByUid
-            )
+            const phoneDisplay = resolveParticipantPhoneDisplay(participant)
 
             const leftContent = (
               <>
@@ -368,10 +365,7 @@ function RankingsTable({
                 participant,
                 displayNamesByUid
               )
-              const phoneDisplay = resolveParticipantPhoneDisplay(
-                participant,
-                phonesByUid
-              )
+              const phoneDisplay = resolveParticipantPhoneDisplay(participant)
 
               const leftContent = (
                 <div className="flex min-w-0 flex-1 items-center">
@@ -457,10 +451,7 @@ function RankingsTable({
                 displayNamesByUid
               )
               const isMe = participant.uid === currentUid
-              const phoneDisplay = resolveParticipantPhoneDisplay(
-                participant,
-                phonesByUid
-              )
+              const phoneDisplay = resolveParticipantPhoneDisplay(participant)
               return (
                 <li
                   key={participant.uid}
@@ -1005,44 +996,33 @@ export function StegenPage() {
     sortedCompletedLadders.find((l) => l.id === effectiveArchivedLadderId) ??
     null
 
-  const participantUidsNeedingProfile = useMemo(() => {
+  const participantUidsMissingName = useMemo(() => {
     const set = new Set<string>()
     const collect = (participant: LadderParticipant) => {
-      const displayName = participant.displayName?.trim() ?? ''
-      const phone = participant.phone?.trim() ?? ''
-      if (!displayName || !phone) {
-        set.add(participant.uid)
-      }
+      if (!participant.displayName?.trim()) set.add(participant.uid)
     }
     activeLadder?.participants.forEach(collect)
     archivedLadder?.participants.forEach(collect)
     return [...set]
   }, [activeLadder, archivedLadder])
 
-  const participantProfileQueries = useQueries({
-    queries: participantUidsNeedingProfile.map((uid) => ({
-      queryKey: [PROFILE_QUERY_KEY, uid],
-      queryFn: () => getProfile(uid),
-      // Only legacy ladder rows missing embedded snapshot data need profile reads.
+  // Only legacy ladder rows without an embedded name need this. It reads the
+  // member name list — another member's profile is not readable.
+  const participantNameQueries = useQueries({
+    queries: participantUidsMissingName.map((uid) => ({
+      queryKey: [...MEMBER_NAMES_QUERY_KEY, uid],
+      queryFn: () => getMemberName(uid),
       staleTime: PROFILE_STALE_TIME_MS,
     })),
   })
 
-  const phonesByUid = useMemo(() => {
-    const map: Record<string, string | null> = {}
-    for (const q of participantProfileQueries) {
-      if (q.data) map[q.data.uid] = q.data.phone ?? null
-    }
-    return map
-  }, [participantProfileQueries])
-
   const displayNamesByUid = useMemo(() => {
     const map: Record<string, string> = {}
-    for (const q of participantProfileQueries) {
+    for (const q of participantNameQueries) {
       if (q.data?.displayName) map[q.data.uid] = q.data.displayName
     }
     return map
-  }, [participantProfileQueries])
+  }, [participantNameQueries])
 
   const archivedLadderOptions = useMemo(
     () => [
@@ -1381,7 +1361,6 @@ export function StegenPage() {
                       isCompleted={false}
                       onJoin={() => void handleJoin()}
                       isJoining={isJoining}
-                      phonesByUid={phonesByUid}
                       displayNamesByUid={displayNamesByUid}
                       onChallenge={(uid) => {
                         setChallengeOpponentUid(uid)
@@ -1559,7 +1538,6 @@ export function StegenPage() {
                           ladderJoinOpenNow={false}
                           challengesEnabled={false}
                           isCompleted
-                          phonesByUid={phonesByUid}
                           displayNamesByUid={displayNamesByUid}
                           onChallenge={() => {}}
                         />

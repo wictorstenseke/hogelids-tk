@@ -7,7 +7,9 @@ const {
   mockSendPasswordResetEmail,
   mockUpdateAuthProfile,
   mockReload,
-  mockSetDoc,
+  mockBatchSet,
+  mockBatchCommit,
+  mockWriteBatch,
   mockDoc,
   mockTimestampNow,
   mockMigrateGuestBookings,
@@ -19,7 +21,9 @@ const {
   mockSendPasswordResetEmail: vi.fn(),
   mockUpdateAuthProfile: vi.fn(),
   mockReload: vi.fn(),
-  mockSetDoc: vi.fn(),
+  mockBatchSet: vi.fn(),
+  mockBatchCommit: vi.fn(),
+  mockWriteBatch: vi.fn(),
   mockDoc: vi.fn((...args: unknown[]) => args),
   mockTimestampNow: vi.fn(() => 'now'),
   mockMigrateGuestBookings: vi.fn(),
@@ -42,7 +46,7 @@ vi.mock('firebase/auth', () => ({
   reload: mockReload,
 }))
 vi.mock('firebase/firestore', () => ({
-  setDoc: mockSetDoc,
+  writeBatch: mockWriteBatch,
   doc: mockDoc,
   Timestamp: { now: mockTimestampNow },
 }))
@@ -59,7 +63,11 @@ beforeEach(() => {
   })
   mockUpdateAuthProfile.mockResolvedValue(undefined)
   mockReload.mockResolvedValue(undefined)
-  mockSetDoc.mockResolvedValue(undefined)
+  mockWriteBatch.mockReturnValue({
+    set: mockBatchSet,
+    commit: mockBatchCommit,
+  })
+  mockBatchCommit.mockResolvedValue(undefined)
   mockMigrateGuestBookings.mockResolvedValue(undefined)
 })
 
@@ -69,11 +77,53 @@ describe('signUp', () => {
       signUp('new@example.com', 'password', 'New Member', '0701234567')
     ).resolves.toBe('uid-new')
 
-    expect(mockSetDoc).toHaveBeenCalled()
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1)
     expect(mockMigrateGuestBookings).toHaveBeenCalledWith(
       'uid-new',
       'New Member'
     )
+  })
+
+  it('writes the profile and the public name entry in one batch', async () => {
+    await signUp('new@example.com', 'password', 'New Member', '0701234567')
+
+    expect(mockBatchSet).toHaveBeenCalledTimes(2)
+    expect(mockBatchSet).toHaveBeenCalledWith([{}, 'users', 'uid-new'], {
+      email: 'new@example.com',
+      displayName: 'New Member',
+      phone: '0701234567',
+      createdAt: 'now',
+      role: 'user',
+    })
+    expect(mockBatchSet).toHaveBeenCalledWith([{}, 'memberNames', 'uid-new'], {
+      displayName: 'New Member',
+    })
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1)
+  })
+
+  it('never uses an e-mail address as the member name', async () => {
+    await signUp('new@example.com', 'password', 'new@example.com')
+
+    expect(mockUpdateAuthProfile).toHaveBeenCalledWith(expect.anything(), {
+      displayName: 'new',
+    })
+    expect(mockBatchSet).toHaveBeenCalledWith(
+      [{}, 'users', 'uid-new'],
+      expect.objectContaining({ displayName: 'new' })
+    )
+    expect(mockBatchSet).toHaveBeenCalledWith([{}, 'memberNames', 'uid-new'], {
+      displayName: 'new',
+    })
+    expect(mockMigrateGuestBookings).toHaveBeenCalledWith('uid-new', 'new')
+  })
+
+  it('does not migrate guest bookings when the profile could not be saved', async () => {
+    mockBatchCommit.mockRejectedValue(new Error('denied'))
+
+    await expect(
+      signUp('new@example.com', 'password', 'New Member')
+    ).rejects.toThrow('denied')
+    expect(mockMigrateGuestBookings).not.toHaveBeenCalled()
   })
 })
 

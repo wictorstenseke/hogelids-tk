@@ -6,10 +6,11 @@ import {
   updateProfile,
   reload,
 } from 'firebase/auth'
-import { setDoc, doc, Timestamp } from 'firebase/firestore'
+import { writeBatch, doc, Timestamp } from 'firebase/firestore'
 import { auth, db } from '../lib/firebase'
 import * as GuestSession from '../lib/GuestSession'
 import { nameWithoutEmail } from '../lib/displayName'
+import { MEMBER_NAMES_COLLECTION } from './MemberNamesService'
 import { migrateGuestBookings } from './MigrationService'
 
 export type UserRole = 'user' | 'admin' | 'superuser'
@@ -28,26 +29,37 @@ export interface UserProfile {
   role: UserRole
 }
 
-// Creates Firebase Auth user, writes users/{uid} doc, migrates guest bookings
+// Creates the Firebase Auth user, writes the private users/{uid} profile and
+// the member's entry in the name list, then migrates guest bookings.
 export async function signUp(
   email: string,
   password: string,
   displayName: string,
   phone: string | null = null
 ): Promise<string> {
+  // Other members see the name (opponent picker, bookings, ladder) — never
+  // let it be an address.
+  const name = nameWithoutEmail(displayName.trim())
   const credential = await createUserWithEmailAndPassword(auth, email, password)
   const user = credential.user
 
-  await updateProfile(user, { displayName })
+  await updateProfile(user, { displayName: name })
   await reload(user) // force onAuthStateChanged to re-fire with updated displayName
-  await setDoc(doc(db, 'users', user.uid), {
+
+  // One batch: the rules only accept a name entry equal to the profile name,
+  // and a profile without an entry would be missing from the opponent picker.
+  const batch = writeBatch(db)
+  batch.set(doc(db, 'users', user.uid), {
     email,
-    displayName,
+    displayName: name,
     phone,
     createdAt: Timestamp.now(),
     role: 'user' as UserRole,
   } satisfies Omit<UserProfile, 'uid'>)
-  await migrateGuestBookings(user.uid, displayName)
+  batch.set(doc(db, MEMBER_NAMES_COLLECTION, user.uid), { displayName: name })
+  await batch.commit()
+
+  await migrateGuestBookings(user.uid, name)
   return user.uid
 }
 

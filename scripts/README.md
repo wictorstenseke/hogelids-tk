@@ -66,6 +66,43 @@ FIREBASE_PROJECT_ID=hogelids-tk-dev npm run backfill:names -- --apply   # dev
 
 Run for **both** `hogelids-tk-dev` and `hogelids-tk-prod`.
 
+## backfill:member-names
+
+Member profiles (`users/{uid}`: e-mail, phone, role) are readable only by
+their owner and by admins. What other members see — the opponent picker, the
+name fallback for old ladder rows — is `memberNames/{uid}`, which holds
+`displayName` and nothing else. Sign-up and every name change write that entry
+in the same batch as the profile; members who signed up before that need it
+created. The script:
+
+- creates or corrects `memberNames/{uid}` for every profile
+- fills an empty participant name in a ladder from the profile, and an empty
+  phone in an **active** ladder only (the ladder page no longer reads profiles)
+
+Output is counts only.
+
+**When to run:** once per project, **before** deploying the Firestore rules
+that close `users` — otherwise the opponent picker is empty. Safe to re-run at
+any time, for example if a member is missing from the picker.
+
+**Auth:** same as `archive:build`.
+
+**Dry run first (default — no writes):**
+
+```bash
+npm run backfill:member-names                          # prod
+FIREBASE_PROJECT_ID=hogelids-tk-dev npm run backfill:member-names   # dev
+```
+
+**Apply:**
+
+```bash
+npm run backfill:member-names -- --apply               # prod
+FIREBASE_PROJECT_ID=hogelids-tk-dev npm run backfill:member-names -- --apply   # dev
+```
+
+Run for **both** `hogelids-tk-dev` and `hogelids-tk-prod`.
+
 ## backfill:strip-emails
 
 One-off cleanup after bookings stopped storing e-mail addresses. The
