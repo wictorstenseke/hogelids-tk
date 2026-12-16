@@ -7,7 +7,6 @@ import {
 
 interface Booking {
   type: 'guest' | 'member'
-  ownerEmail: string
   ownerUid: string | null
   ownerDisplayName: string
   startTime: Timestamp
@@ -31,7 +30,6 @@ function toTs(d: Date): Timestamp {
 
 function booking(
   type: 'guest' | 'member',
-  ownerEmail: string,
   ownerUid: string | null,
   ownerDisplayName: string,
   daysFromNow: number,
@@ -41,7 +39,6 @@ function booking(
   const end = new Date(start.getTime() + 2 * 60 * 60 * 1000) // +2h
   return {
     type,
-    ownerEmail,
     ownerUid,
     ownerDisplayName,
     startTime: toTs(start),
@@ -52,80 +49,32 @@ function booking(
 }
 
 const seedData: Booking[] = [
-  // test@example.com — used to test "Your booking" label
-  booking('member', 'test@example.com', 'uid_testuser', 'Test User', 1, 10),
+  // uid_testuser — used to test the "own booking" label
+  booking('member', 'uid_testuser', 'Test User', 1, 10),
 
   // Swedish members
-  booking(
-    'member',
-    'erik.lindqvist@gmail.com',
-    'uid_erik',
-    'Erik Lindqvist',
-    2,
-    9
-  ),
-  booking(
-    'member',
-    'anna.bergstrom@gmail.com',
-    'uid_anna',
-    'Anna Bergström',
-    3,
-    14
-  ),
-  booking(
-    'member',
-    'lars.svensson@gmail.com',
-    'uid_lars',
-    'Lars Svensson',
-    7,
-    11
-  ),
+  booking('member', 'uid_erik', 'Erik Lindqvist', 2, 9),
+  booking('member', 'uid_anna', 'Anna Bergström', 3, 14),
+  booking('member', 'uid_lars', 'Lars Svensson', 7, 11),
 
   // Swedish guests
-  booking('guest', 'maja.holmberg@gmail.com', null, 'Maja Holmberg', 4, 16),
-  booking('guest', 'oskar.nordgren@hotmail.com', null, 'Oskar Nordgren', 5, 10),
+  booking('guest', null, 'Maja Holmberg', 4, 16),
+  booking('guest', null, 'Oskar Nordgren', 5, 10),
 
   // More variety across the 2-week window
-  booking('member', 'sofia.ek@gmail.com', 'uid_sofia', 'Sofia Ek', 8, 15),
-  booking(
-    'guest',
-    'henrik.johansson@tele2.se',
-    null,
-    'Henrik Johansson',
-    10,
-    9
-  ),
-  booking('member', 'test@example.com', 'uid_testuser', 'Test User', 13, 17),
+  booking('member', 'uid_sofia', 'Sofia Ek', 8, 15),
+  booking('guest', null, 'Henrik Johansson', 10, 9),
+  booking('member', 'uid_testuser', 'Test User', 13, 17),
 ]
 
 const MEMBERS = [
-  {
-    email: 'erik.lindqvist@gmail.com',
-    uid: 'uid_erik',
-    name: 'Erik Lindqvist',
-  },
-  {
-    email: 'anna.bergstrom@gmail.com',
-    uid: 'uid_anna',
-    name: 'Anna Bergström',
-  },
-  {
-    email: 'lars.svensson@gmail.com',
-    uid: 'uid_lars',
-    name: 'Lars Svensson',
-  },
-  { email: 'sofia.ek@gmail.com', uid: 'uid_sofia', name: 'Sofia Ek' },
-  {
-    email: 'henrik.johansson@tele2.se',
-    uid: 'uid_henrik',
-    name: 'Henrik Johansson',
-  },
-  { email: 'maja.holmberg@gmail.com', uid: 'uid_maja', name: 'Maja Holmberg' },
-  {
-    email: 'oskar.nordgren@hotmail.com',
-    uid: 'uid_oskar',
-    name: 'Oskar Nordgren',
-  },
+  { uid: 'uid_erik', name: 'Erik Lindqvist' },
+  { uid: 'uid_anna', name: 'Anna Bergström' },
+  { uid: 'uid_lars', name: 'Lars Svensson' },
+  { uid: 'uid_sofia', name: 'Sofia Ek' },
+  { uid: 'uid_henrik', name: 'Henrik Johansson' },
+  { uid: 'uid_maja', name: 'Maja Holmberg' },
+  { uid: 'uid_oskar', name: 'Oskar Nordgren' },
 ]
 
 const HOURS = [8, 9, 10, 11, 13, 14, 15, 16, 17]
@@ -141,7 +90,6 @@ function bookingOnDate(
   const end = new Date(start.getTime() + 2 * 60 * 60 * 1000)
   return {
     type: isGuest ? 'guest' : 'member',
-    ownerEmail: member.email,
     ownerUid: isGuest ? null : member.uid,
     ownerDisplayName: member.name,
     startTime: toTs(start),

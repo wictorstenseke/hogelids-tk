@@ -22,7 +22,9 @@ export interface BookingSlotLock {
 
 export interface Booking {
   type: 'guest' | 'member'
-  ownerEmail: string
+  // Legacy: bookings no longer store an e-mail. Only read to recognise the
+  // import marker ('imported@htk.se') on old bookings.
+  ownerEmail?: string
   ownerUid: string | null
   ownerDisplayName: string
   startTime: Timestamp
@@ -146,7 +148,7 @@ export function mapBookingSnapshot(
   return {
     id: docSnap.id,
     type: data['type'] as 'guest' | 'member',
-    ownerEmail: data['ownerEmail'] as string,
+    ownerEmail: data['ownerEmail'] as string | undefined,
     ownerUid: data['ownerUid'] as string | null,
     ownerDisplayName: data['ownerDisplayName'] as string,
     startTime: data['startTime'] as Timestamp,
@@ -281,14 +283,12 @@ export async function createBookingWithLocks(
 }
 
 export async function createGuestBooking(
-  ownerEmail: string,
   ownerDisplayName: string,
   startTime: Date,
   endTime: Date
 ): Promise<string> {
   return createBookingWithLocks({
     type: 'guest',
-    ownerEmail,
     ownerUid: null,
     ownerDisplayName,
     startTime: Timestamp.fromDate(startTime),
@@ -302,7 +302,6 @@ export async function deleteGuestBooking(id: string): Promise<void> {
 
 export async function createMemberBooking(
   uid: string,
-  ownerEmail: string,
   ownerDisplayName: string,
   startTime: Date,
   endTime: Date,
@@ -310,7 +309,6 @@ export async function createMemberBooking(
 ): Promise<string> {
   return createBookingWithLocks({
     type: 'member',
-    ownerEmail,
     ownerUid: uid,
     ownerDisplayName,
     startTime: Timestamp.fromDate(startTime),
@@ -398,10 +396,13 @@ export async function getUpcomingBookings(): Promise<BookingWithId[]> {
 export function isOwnBooking(
   booking: BookingWithId,
   user: { uid: string } | null,
-  guestEmail: string | null
+  guestBookingIds: readonly string[]
 ): boolean {
-  if (guestEmail && !user && booking.ownerEmail === guestEmail) return true
-  if (!user) return false
+  // A saved id only counts while the booking is still a guest booking: once it
+  // has been handed over to an account it is that member's, not the visitor's.
+  if (!user) {
+    return booking.type === 'guest' && guestBookingIds.includes(booking.id)
+  }
   return (
     booking.type === 'member' &&
     (user.uid === booking.ownerUid ||

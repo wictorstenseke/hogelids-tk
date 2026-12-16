@@ -163,7 +163,6 @@ export interface LadderMatch {
   winnerId: string | null
   ladderComment: string | null
   ownerUid: string
-  ownerEmail: string
   ownerDisplayName: string
   startTime: Timestamp
   endTime: Timestamp
@@ -192,7 +191,6 @@ export async function getLadderMatches(
       winnerId: (d['winnerId'] ?? null) as string | null,
       ladderComment: (d['ladderComment'] ?? null) as string | null,
       ownerUid: d['ownerUid'] as string,
-      ownerEmail: d['ownerEmail'] as string,
       ownerDisplayName: d['ownerDisplayName'] as string,
       startTime: d['startTime'] as Timestamp,
       endTime: d['endTime'] as Timestamp,

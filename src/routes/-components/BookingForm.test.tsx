@@ -11,9 +11,12 @@ import {
   type BookingWithId,
 } from '../../services/BookingService'
 import { BookingForm } from './BookingForm'
+import { useIsDesktop } from '../../lib/useIsDesktop'
+import type { AuthUser } from '../../lib/useAuth'
 
-const { mockCreateGuestBooking } = vi.hoisted(() => ({
+const { mockCreateGuestBooking, mockCreateMemberBooking } = vi.hoisted(() => ({
   mockCreateGuestBooking: vi.fn(),
+  mockCreateMemberBooking: vi.fn(),
 }))
 
 vi.mock('../../lib/firebase', () => ({ db: {} }))
@@ -77,6 +80,7 @@ vi.mock('../../services/BookingService', async (importOriginal) => {
   return {
     ...actual,
     createGuestBooking: mockCreateGuestBooking,
+    createMemberBooking: mockCreateMemberBooking,
   }
 })
 
@@ -89,8 +93,31 @@ vi.mock('../../services/UserService', () => ({
   listAllUsers: vi.fn(),
 }))
 
+// Stand-in for the mobile drawer: one button that confirms a fixed slot.
+vi.mock('./BookingDrawer', () => ({
+  BookingDrawer: ({
+    onSubmit,
+  }: {
+    onSubmit: (
+      date: string,
+      startTime: string,
+      endTime: string,
+      opponent: null
+    ) => Promise<void>
+  }) => (
+    <button
+      type="button"
+      onClick={() => void onSubmit('2026-06-10', '10:00', '12:00', null)}
+    >
+      Bekräfta i lådan
+    </button>
+  ),
+}))
+
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
+  vi.mocked(useIsDesktop).mockReturnValue(true)
 })
 
 function deferred<T>() {
@@ -103,7 +130,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function BookingHarness() {
+function BookingHarness({ user = null }: { user?: AuthUser | null }) {
   const bookingsQuery = useQuery({
     queryKey: BOOKINGS_QUERY_KEY,
     queryFn: async () => [] as BookingWithId[],
@@ -115,7 +142,7 @@ function BookingHarness() {
     <BookingForm
       existingBookings={bookingsQuery.data}
       onSuccess={vi.fn()}
-      user={null}
+      user={user}
     />
   )
 }
@@ -125,8 +152,21 @@ function renderWithQueryClient(ui: React.ReactElement) {
     defaultOptions: { queries: { retry: false } },
   })
 
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return { client }
 }
+
+function fillDesktopSlot() {
+  fireEvent.change(screen.getByLabelText('Datum'), {
+    target: { value: '2026-06-10' },
+  })
+  fireEvent.change(screen.getByLabelText('Välj starttid'), {
+    target: { value: '10:00' },
+  })
+}
+
+const SLOT_START = new Date('2026-06-10T10:00:00')
+const SLOT_END = new Date('2026-06-10T12:00:00')
 
 describe('BookingForm', () => {
   it('does not show an overlap warning from its own optimistic booking while submitting', async () => {
@@ -136,7 +176,7 @@ describe('BookingForm', () => {
     renderWithQueryClient(<BookingHarness />)
 
     const user = userEvent.setup()
-    await user.type(screen.getByLabelText('E-post'), 'guest@example.com')
+    await user.type(screen.getByLabelText('Namn'), 'Gästen')
     fireEvent.change(screen.getByLabelText('Datum'), {
       target: { value: '2026-06-10' },
     })
@@ -153,5 +193,188 @@ describe('BookingForm', () => {
     expect(
       screen.queryByText(/överlappar med vald tid/i)
     ).not.toBeInTheDocument()
+  })
+
+  it('asks guests for a name, not an e-mail', () => {
+    renderWithQueryClient(<BookingHarness />)
+
+    expect(screen.queryByLabelText('E-post')).not.toBeInTheDocument()
+    const input = screen.getByLabelText('Namn')
+    expect(input).toHaveAttribute('id', 'booking-name')
+    expect(input).toHaveAttribute('type', 'text')
+    expect(input).toHaveAttribute('autocomplete', 'name')
+    expect(input).toHaveAttribute('maxlength', '40')
+    expect(input).toHaveAttribute('placeholder', 'Ditt namn')
+  })
+
+  it('prefills the name a returning guest used last time', () => {
+    localStorage.setItem('htk_guest_name', 'Anna')
+
+    renderWithQueryClient(<BookingHarness />)
+
+    expect(screen.getByLabelText('Namn')).toHaveValue('Anna')
+  })
+
+  it('books as guest with the typed name and remembers the booking', async () => {
+    mockCreateGuestBooking.mockResolvedValue('booking-new')
+    renderWithQueryClient(<BookingHarness />)
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Namn'), '  Anna Berg ')
+    fillDesktopSlot()
+    await user.click(screen.getByRole('button', { name: 'Boka bana' }))
+
+    await waitFor(() => {
+      expect(localStorage.getItem('htk_booking_count')).toBe('1')
+    })
+    expect(mockCreateGuestBooking).toHaveBeenCalledTimes(1)
+    expect(mockCreateGuestBooking).toHaveBeenCalledWith(
+      'Anna Berg',
+      SLOT_START,
+      SLOT_END
+    )
+    expect(localStorage.getItem('htk_guest_name')).toBe('Anna Berg')
+    expect(localStorage.getItem('htk_guest_booking_ids')).toBe(
+      JSON.stringify(['booking-new'])
+    )
+    expect(localStorage.getItem('htk_guest_email')).toBeNull()
+  })
+
+  it('cuts a typed e-mail address at the @ before storing it', async () => {
+    mockCreateGuestBooking.mockResolvedValue('booking-new')
+    renderWithQueryClient(<BookingHarness />)
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Namn'), 'anna@example.com')
+    fillDesktopSlot()
+    await user.click(screen.getByRole('button', { name: 'Boka bana' }))
+
+    await waitFor(() => {
+      expect(localStorage.getItem('htk_guest_name')).toBe('anna')
+    })
+    expect(mockCreateGuestBooking).toHaveBeenCalledWith(
+      'anna',
+      SLOT_START,
+      SLOT_END
+    )
+    expect(JSON.stringify({ ...localStorage })).not.toContain('@')
+  })
+
+  it('shows the guest name, and no e-mail, on the optimistic booking', async () => {
+    const pendingBooking = deferred<string>()
+    mockCreateGuestBooking.mockReturnValue(pendingBooking.promise)
+    const { client } = renderWithQueryClient(<BookingHarness />)
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Namn'), 'anna@example.com')
+    fillDesktopSlot()
+    await user.click(screen.getByRole('button', { name: 'Boka bana' }))
+
+    await waitFor(() => {
+      expect(mockCreateGuestBooking).toHaveBeenCalled()
+    })
+    const cached = client.getQueryData<BookingWithId[]>(BOOKINGS_QUERY_KEY)
+    expect(cached).toHaveLength(1)
+    expect(cached?.[0]).toMatchObject({
+      type: 'guest',
+      ownerUid: null,
+      ownerDisplayName: 'anna',
+    })
+    expect(cached?.[0]).not.toHaveProperty('ownerEmail')
+  })
+
+  it('does not book without a name', async () => {
+    renderWithQueryClient(<BookingHarness />)
+
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Namn'), '   ')
+    fillDesktopSlot()
+    await user.click(screen.getByRole('button', { name: 'Boka bana' }))
+
+    expect(
+      await screen.findByText('Fyll i alla fält innan du bokar.')
+    ).toBeInTheDocument()
+    expect(mockCreateGuestBooking).not.toHaveBeenCalled()
+  })
+
+  it('books as member by uid and name, without an e-mail', async () => {
+    mockCreateMemberBooking.mockResolvedValue('booking-member')
+    const { client } = renderWithQueryClient(
+      <BookingHarness
+        user={{
+          uid: 'uid-1',
+          email: 'member@example.com',
+          displayName: 'Bo Ek',
+        }}
+      />
+    )
+
+    expect(screen.queryByLabelText('Namn')).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    fillDesktopSlot()
+    await user.click(screen.getByRole('button', { name: 'Boka bana' }))
+
+    await waitFor(() => {
+      expect(mockCreateMemberBooking).toHaveBeenCalledWith(
+        'uid-1',
+        'Bo Ek',
+        SLOT_START,
+        SLOT_END,
+        undefined
+      )
+    })
+    await waitFor(() => {
+      expect(
+        client.getQueryData<BookingWithId[]>(BOOKINGS_QUERY_KEY)?.[0]?.id
+      ).toBe('booking-member')
+    })
+    expect(
+      client.getQueryData<BookingWithId[]>(BOOKINGS_QUERY_KEY)?.[0]
+    ).not.toHaveProperty('ownerEmail')
+    expect(localStorage.getItem('htk_guest_booking_ids')).toBeNull()
+  })
+
+  describe('mobile', () => {
+    beforeEach(() => {
+      vi.mocked(useIsDesktop).mockReturnValue(false)
+    })
+
+    it('keeps the booking button disabled until a name is typed', async () => {
+      renderWithQueryClient(<BookingHarness />)
+
+      const button = screen.getByRole('button', { name: 'Boka banan' })
+      expect(button).toBeDisabled()
+
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Namn'), '  ')
+      expect(button).toBeDisabled()
+
+      await user.type(screen.getByLabelText('Namn'), 'Anna')
+      expect(button).toBeEnabled()
+    })
+
+    it('books as guest from the drawer with the name cut at the @', async () => {
+      mockCreateGuestBooking.mockResolvedValue('booking-mobile')
+      renderWithQueryClient(<BookingHarness />)
+
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Namn'), 'anna@example.com')
+      await user.click(screen.getByRole('button', { name: 'Boka banan' }))
+      await user.click(screen.getByRole('button', { name: 'Bekräfta i lådan' }))
+
+      await waitFor(() => {
+        expect(localStorage.getItem('htk_booking_count')).toBe('1')
+      })
+      expect(mockCreateGuestBooking).toHaveBeenCalledWith(
+        'anna',
+        SLOT_START,
+        SLOT_END
+      )
+      expect(localStorage.getItem('htk_guest_name')).toBe('anna')
+      expect(localStorage.getItem('htk_guest_booking_ids')).toBe(
+        JSON.stringify(['booking-mobile'])
+      )
+      expect(JSON.stringify({ ...localStorage })).not.toContain('@')
+    })
   })
 })

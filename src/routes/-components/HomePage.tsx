@@ -13,7 +13,7 @@ import {
   loadHistoryArchive,
   type LoadedArchive,
 } from '../../services/HistoryArchiveService'
-import { getEmail } from '../../lib/GuestSession'
+import { getBookingIds } from '../../lib/GuestSession'
 import { useAuth, type AuthUser } from '../../lib/useAuth'
 import { useAppSettings } from '../../lib/useAppSettings'
 import { BookingForm } from './BookingForm'
@@ -28,6 +28,9 @@ import {
   PROFILE_STALE_TIME_MS,
 } from '../../services/queryStaleTimes'
 
+// Saved guest booking ids only count for a visitor who is not signed in.
+const NO_GUEST_BOOKING_IDS: readonly string[] = []
+
 const HistorySection = lazy(() =>
   import('./HistorySection').then((module) => ({
     default: module.HistorySection,
@@ -39,14 +42,14 @@ function UpcomingBookingsSection({
   isError,
   error,
   bookings,
-  effectiveGuestEmail,
+  guestBookingIds,
   user,
 }: {
   isLoading: boolean
   isError: boolean
   error: unknown
   bookings: BookingWithId[] | undefined
-  effectiveGuestEmail: string | null
+  guestBookingIds: readonly string[]
   user: AuthUser | null
 }) {
   return (
@@ -81,7 +84,7 @@ function UpcomingBookingsSection({
             <BookingItem
               key={booking.id}
               booking={booking}
-              guestEmail={effectiveGuestEmail}
+              guestBookingIds={guestBookingIds}
               user={user}
             />
           ))}
@@ -92,7 +95,7 @@ function UpcomingBookingsSection({
 }
 
 export function HomePage() {
-  const [guestEmail, setGuestEmail] = useState(getEmail)
+  const [guestBookingIds, setGuestBookingIds] = useState(getBookingIds)
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [successBooking, setSuccessBooking] = useState<{
@@ -151,15 +154,15 @@ export function HomePage() {
     })
   }, [user, queryClient])
 
-  // When logged in, ignore any stored guest email
-  const effectiveGuestEmail = user ? null : guestEmail
+  // When logged in, ignore any saved guest booking ids
+  const effectiveGuestBookingIds = user ? NO_GUEST_BOOKING_IDS : guestBookingIds
 
   function handleSuccess(
     startTime: Date,
     endTime: Date,
     meta: { isGuestBooking: boolean }
   ) {
-    setGuestEmail(getEmail())
+    setGuestBookingIds(getBookingIds())
     setSuccessBooking({
       startTime,
       endTime,
@@ -194,7 +197,7 @@ export function HomePage() {
                     isError={isError}
                     error={error}
                     bookings={bookings}
-                    effectiveGuestEmail={effectiveGuestEmail}
+                    guestBookingIds={effectiveGuestBookingIds}
                     user={user}
                   />
                 </div>
@@ -216,7 +219,7 @@ export function HomePage() {
                   isError={isError}
                   error={error}
                   bookings={bookings}
-                  effectiveGuestEmail={effectiveGuestEmail}
+                  guestBookingIds={effectiveGuestBookingIds}
                   user={user}
                 />
               </div>

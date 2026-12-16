@@ -11,7 +11,7 @@ const {
   mockDoc,
   mockTimestampNow,
   mockMigrateGuestBookings,
-  mockGetGuestEmail,
+  mockGetGuestBookingIds,
 } = vi.hoisted(() => ({
   mockCreateUserWithEmailAndPassword: vi.fn(),
   mockSignInWithEmailAndPassword: vi.fn(),
@@ -23,11 +23,13 @@ const {
   mockDoc: vi.fn((...args: unknown[]) => args),
   mockTimestampNow: vi.fn(() => 'now'),
   mockMigrateGuestBookings: vi.fn(),
-  mockGetGuestEmail: vi.fn(),
+  mockGetGuestBookingIds: vi.fn(),
 }))
 
 vi.mock('../lib/firebase', () => ({ auth: {}, db: {} }))
-vi.mock('../lib/GuestSession', () => ({ getEmail: mockGetGuestEmail }))
+vi.mock('../lib/GuestSession', () => ({
+  getBookingIds: mockGetGuestBookingIds,
+}))
 vi.mock('./MigrationService', () => ({
   migrateGuestBookings: mockMigrateGuestBookings,
 }))
@@ -70,7 +72,6 @@ describe('signUp', () => {
     expect(mockSetDoc).toHaveBeenCalled()
     expect(mockMigrateGuestBookings).toHaveBeenCalledWith(
       'uid-new',
-      'new@example.com',
       'New Member'
     )
   })
@@ -78,35 +79,56 @@ describe('signUp', () => {
 
 describe('signIn', () => {
   it('returns the signed-in uid', async () => {
-    mockGetGuestEmail.mockReturnValue(null)
+    mockGetGuestBookingIds.mockReturnValue([])
 
     await expect(signIn('member@example.com', 'password')).resolves.toBe(
       'uid-123'
     )
   })
 
-  it('does not query guest-booking migration when no guest session email exists', async () => {
-    mockGetGuestEmail.mockReturnValue(null)
+  it('does not run guest-booking migration when no guest booking ids are saved', async () => {
+    mockGetGuestBookingIds.mockReturnValue([])
 
     await signIn('member@example.com', 'password')
 
     expect(mockMigrateGuestBookings).not.toHaveBeenCalled()
   })
 
-  it('migrates guest bookings only when guest session email matches signed-in email', async () => {
-    mockGetGuestEmail.mockReturnValue('member@example.com')
+  it('migrates guest bookings whenever guest booking ids are saved', async () => {
+    mockGetGuestBookingIds.mockReturnValue(['booking-1'])
 
     await signIn('member@example.com', 'password')
 
     expect(mockMigrateGuestBookings).toHaveBeenCalledWith(
       'uid-123',
-      'member@example.com',
       'Existing Member'
     )
   })
 
-  it('waits for matching guest-booking migration before resolving', async () => {
-    mockGetGuestEmail.mockReturnValue('member@example.com')
+  it('falls back to the part of the e-mail before the @ when the account has no name', async () => {
+    mockGetGuestBookingIds.mockReturnValue(['booking-1'])
+    mockSignInWithEmailAndPassword.mockResolvedValue({
+      user: { uid: 'uid-123', displayName: null },
+    })
+
+    await signIn('member@example.com', 'password')
+
+    expect(mockMigrateGuestBookings).toHaveBeenCalledWith('uid-123', 'member')
+  })
+
+  it('never hands an address to the migration as display name', async () => {
+    mockGetGuestBookingIds.mockReturnValue(['booking-1'])
+    mockSignInWithEmailAndPassword.mockResolvedValue({
+      user: { uid: 'uid-123', displayName: 'member@example.com' },
+    })
+
+    await signIn('member@example.com', 'password')
+
+    expect(mockMigrateGuestBookings).toHaveBeenCalledWith('uid-123', 'member')
+  })
+
+  it('waits for guest-booking migration before resolving', async () => {
+    mockGetGuestBookingIds.mockReturnValue(['booking-1'])
     const migration: { resolve: (() => void) | null } = { resolve: null }
     mockMigrateGuestBookings.mockImplementation(
       () =>

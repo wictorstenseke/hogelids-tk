@@ -6,6 +6,7 @@ import { sv } from 'date-fns/locale'
 import { format } from 'date-fns'
 import 'react-datepicker/dist/react-datepicker.css'
 import * as GuestSession from '../../lib/GuestSession'
+import { nameWithoutEmail } from '../../lib/displayName'
 import { useToast } from '../../lib/ToastContext'
 import {
   findConflictingBooking,
@@ -120,7 +121,12 @@ export function BookingForm({
   const isDesktop = useIsDesktop()
   const { addToast } = useToast()
   const queryClient = useQueryClient()
-  const [email, setEmail] = useState(GuestSession.getEmail() ?? '')
+  const [guestNameInput, setGuestNameInput] = useState(
+    GuestSession.getName() ?? ''
+  )
+  // Guests book under a name only. Someone typing an address out of habit must
+  // not get it stored, so anything from the "@" on is dropped.
+  const guestName = nameWithoutEmail(guestNameInput.trim())
 
   // Desktop state
   const [dateValue, setDateValue] = useState('')
@@ -186,7 +192,6 @@ export function BookingForm({
 
   function buildOptimisticBooking(
     id: string,
-    effectiveEmail: string,
     start: Date,
     end: Date,
     selectedOpponent: { uid: string; displayName: string } | null
@@ -194,9 +199,8 @@ export function BookingForm({
     return {
       id,
       type: user ? 'member' : 'guest',
-      ownerEmail: effectiveEmail,
       ownerUid: user?.uid ?? null,
-      ownerDisplayName: user?.displayName ?? effectiveEmail,
+      ownerDisplayName: user?.displayName ?? guestName,
       startTime: Timestamp.fromDate(start),
       endTime: Timestamp.fromDate(end),
       createdAt: Timestamp.fromDate(new Date()),
@@ -245,9 +249,12 @@ export function BookingForm({
     e.preventDefault()
     setSubmitError(null)
 
-    const effectiveEmail = user ? user.email : email.trim()
-
-    if (!effectiveEmail || !dateValue || !startTimeValue || !endTimeValue) {
+    if (
+      (!user && !guestName) ||
+      !dateValue ||
+      !startTimeValue ||
+      !endTimeValue
+    ) {
       setSubmitError('Fyll i alla fält innan du bokar.')
       return
     }
@@ -268,13 +275,7 @@ export function BookingForm({
     try {
       tempBookingId = `optimistic-${Date.now()}`
       addOptimisticBooking(
-        buildOptimisticBooking(
-          tempBookingId,
-          effectiveEmail,
-          start,
-          end,
-          opponent
-        )
+        buildOptimisticBooking(tempBookingId, start, end, opponent)
       )
       let bookingId: string
       if (user && ladderMeta) {
@@ -293,20 +294,15 @@ export function BookingForm({
       } else if (user) {
         bookingId = await createMemberBooking(
           user.uid,
-          user.email,
           user.displayName,
           start,
           end,
           opponent ?? undefined
         )
       } else {
-        bookingId = await createGuestBooking(
-          effectiveEmail,
-          effectiveEmail,
-          start,
-          end
-        )
-        GuestSession.setEmail(effectiveEmail)
+        bookingId = await createGuestBooking(guestName, start, end)
+        GuestSession.setName(guestName)
+        GuestSession.addBookingId(bookingId)
         GuestSession.incrementBookingCount()
       }
       replaceOptimisticBooking(tempBookingId, bookingId)
@@ -337,7 +333,6 @@ export function BookingForm({
     endTime: string,
     mobileOpponent: { uid: string; displayName: string } | null
   ) {
-    const effectiveEmail = user ? user.email : email.trim()
     const resolved = resolveBookingInterval(date, startTime, endTime)
     if (!resolved) {
       throw new Error('Sluttiden måste vara efter starttiden.')
@@ -346,13 +341,7 @@ export function BookingForm({
 
     const tempBookingId = `optimistic-${Date.now()}`
     addOptimisticBooking(
-      buildOptimisticBooking(
-        tempBookingId,
-        effectiveEmail,
-        start,
-        end,
-        mobileOpponent
-      )
+      buildOptimisticBooking(tempBookingId, start, end, mobileOpponent)
     )
     try {
       let bookingId: string
@@ -372,20 +361,15 @@ export function BookingForm({
       } else if (user) {
         bookingId = await createMemberBooking(
           user.uid,
-          user.email,
           user.displayName,
           start,
           end,
           mobileOpponent ?? undefined
         )
       } else {
-        bookingId = await createGuestBooking(
-          effectiveEmail,
-          effectiveEmail,
-          start,
-          end
-        )
-        GuestSession.setEmail(effectiveEmail)
+        bookingId = await createGuestBooking(guestName, start, end)
+        GuestSession.setName(guestName)
+        GuestSession.addBookingId(bookingId)
         GuestSession.incrementBookingCount()
       }
       replaceOptimisticBooking(tempBookingId, bookingId)
@@ -425,20 +409,20 @@ export function BookingForm({
         noValidate
         className="space-y-4 w-full min-w-0"
       >
-        {/* Email — guests only */}
+        {/* Name — guests only */}
         {!user && (
           <div className="min-w-0">
-            <label htmlFor="booking-email" className={labelClass}>
-              E-post
+            <label htmlFor="booking-name" className={labelClass}>
+              Namn
             </label>
             <input
-              id="booking-email"
-              type="email"
-              autoComplete="email"
-              inputMode="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="din@epost.se"
+              id="booking-name"
+              type="text"
+              autoComplete="name"
+              maxLength={40}
+              value={guestNameInput}
+              onChange={(e) => setGuestNameInput(e.target.value)}
+              placeholder="Ditt namn"
               className={inputClass}
             />
           </div>
@@ -584,7 +568,7 @@ export function BookingForm({
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            disabled={!user && !email.trim()}
+            disabled={!user && !guestName}
             className={BOOKING_PRIMARY_BUTTON_CLASS}
           >
             Boka banan

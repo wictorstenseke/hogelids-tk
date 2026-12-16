@@ -56,6 +56,7 @@ vi.mock('firebase/firestore', async () => {
 
 import {
   createGuestBooking,
+  createMemberBooking,
   getBookingsOverlapping,
   getUpcomingBookings,
 } from './BookingService'
@@ -189,8 +190,7 @@ describe('getBookingsOverlapping', () => {
 describe('createGuestBooking', () => {
   it('creates booking inside a transaction with deterministic slot locks', async () => {
     const id = await createGuestBooking(
-      'guest@example.com',
-      'guest@example.com',
+      'Gästen',
       new Date('2026-06-01T10:00:00'),
       new Date('2026-06-01T11:00:00')
     )
@@ -224,6 +224,24 @@ describe('createGuestBooking', () => {
     )
   })
 
+  it('stores the typed name and no e-mail', async () => {
+    await createGuestBooking(
+      'Gästen',
+      new Date('2026-06-01T10:00:00'),
+      new Date('2026-06-01T11:00:00')
+    )
+
+    const bookingWrite = mockTransactionSet.mock.calls.find(([ref]) =>
+      (ref as { path: string }).path.startsWith('bookings/')
+    )
+    expect(bookingWrite?.[1]).toMatchObject({
+      type: 'guest',
+      ownerUid: null,
+      ownerDisplayName: 'Gästen',
+    })
+    expect(bookingWrite?.[1]).not.toHaveProperty('ownerEmail')
+  })
+
   it('reuses slot locks owned by a completed ladder match', async () => {
     mockTransactionGet.mockImplementation(async (ref: { path?: string }) => {
       if (ref.path === 'bookingSlotDays/2026-06-01') {
@@ -253,11 +271,34 @@ describe('createGuestBooking', () => {
 
     await expect(
       createGuestBooking(
-        'guest@example.com',
-        'guest@example.com',
+        'Gästen',
         new Date('2026-06-01T10:00:00'),
         new Date('2026-06-01T11:00:00')
       )
     ).resolves.toMatch(/^booking-/)
+  })
+})
+
+describe('createMemberBooking', () => {
+  it('stores the owner by uid and name, without an e-mail', async () => {
+    await createMemberBooking(
+      'uid-1',
+      'Anna',
+      new Date('2026-06-01T10:00:00'),
+      new Date('2026-06-01T11:00:00'),
+      { uid: 'uid-2', displayName: 'Bo' }
+    )
+
+    const bookingWrite = mockTransactionSet.mock.calls.find(([ref]) =>
+      (ref as { path: string }).path.startsWith('bookings/')
+    )
+    expect(bookingWrite?.[1]).toMatchObject({
+      type: 'member',
+      ownerUid: 'uid-1',
+      ownerDisplayName: 'Anna',
+      opponentUid: 'uid-2',
+      opponentDisplayName: 'Bo',
+    })
+    expect(bookingWrite?.[1]).not.toHaveProperty('ownerEmail')
   })
 })

@@ -100,13 +100,7 @@ export function AiConfirmationCard({
           return
         }
 
-        await createMemberBooking(
-          user.uid,
-          user.email,
-          user.displayName,
-          start,
-          end
-        )
+        await createMemberBooking(user.uid, user.displayName, start, end)
         addToast('Bokning skapad!')
       } else if (toolCall.name === 'create_ladder_match') {
         const start = parseDateTime(

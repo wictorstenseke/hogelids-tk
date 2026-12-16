@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase/firestore'
 import type { BookingWithId } from '../services/BookingService'
 import type { Ladder, LadderParticipant } from '../services/LadderService'
+import { nameWithoutEmail } from './displayName'
 
 export const HISTORY_ARCHIVE_VERSION = 1 as const
 
@@ -60,20 +61,8 @@ function tsToArchived(ts: Timestamp): ArchivedTimestamp {
 // UI filters on them, so they are the only owner e-mails allowed through.
 const LEGACY_OWNER_EMAILS = new Set(['imported@htk.se', 'migrated@htk.se'])
 
-const NAME_FALLBACK = 'Gäst'
-
-function archivedOwnerEmail(email: string): string {
-  return LEGACY_OWNER_EMAILS.has(email) ? email : ''
-}
-
-// Guest bookings used the guest's e-mail as display name, and member names
-// fall back to the e-mail when a profile has none. Keep what is before the
-// "@" so the row still reads as a name.
-function archivedName<T extends string | undefined>(name: T): T {
-  if (typeof name !== 'string') return name
-  const at = name.indexOf('@')
-  if (at === -1) return name
-  return (name.slice(0, at).trim() || NAME_FALLBACK) as T
+function archivedOwnerEmail(email: string | undefined): string {
+  return email !== undefined && LEGACY_OWNER_EMAILS.has(email) ? email : ''
 }
 
 // Field-by-field on purpose: a field added to LadderParticipant later (like
@@ -81,7 +70,7 @@ function archivedName<T extends string | undefined>(name: T): T {
 function participantToArchived(p: LadderParticipant): LadderParticipant {
   return {
     uid: p.uid,
-    displayName: archivedName(p.displayName),
+    displayName: nameWithoutEmail(p.displayName),
     position: p.position,
     wins: p.wins,
     losses: p.losses,
@@ -96,7 +85,7 @@ function bookingToArchived(b: BookingWithId): ArchivedBooking {
     type: b.type,
     ownerEmail: archivedOwnerEmail(b.ownerEmail),
     ownerUid: b.ownerUid,
-    ownerDisplayName: archivedName(b.ownerDisplayName),
+    ownerDisplayName: nameWithoutEmail(b.ownerDisplayName),
     startTime: tsToArchived(b.startTime),
     endTime: tsToArchived(b.endTime),
     createdAt: tsToArchived(b.createdAt),
@@ -105,12 +94,12 @@ function bookingToArchived(b: BookingWithId): ArchivedBooking {
     base.ladderId = b.ladderId
     base.playerAId = b.playerAId
     base.playerBId = b.playerBId
-    base.playerAName = archivedName(b.playerAName)
-    base.playerBName = archivedName(b.playerBName)
+    base.playerAName = nameWithoutEmail(b.playerAName)
+    base.playerBName = nameWithoutEmail(b.playerBName)
   }
   if (b.opponentUid) {
     base.opponentUid = b.opponentUid
-    base.opponentDisplayName = archivedName(b.opponentDisplayName)
+    base.opponentDisplayName = nameWithoutEmail(b.opponentDisplayName)
   }
   return base
 }

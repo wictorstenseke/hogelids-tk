@@ -5,10 +5,12 @@ import type { User } from 'firebase/auth'
 
 vi.mock('./firebase', () => ({ auth: {} }))
 vi.mock('firebase/auth', () => ({ onAuthStateChanged: vi.fn() }))
+vi.mock('./sentryClient', () => ({ setSentryUser: vi.fn() }))
 
 // Import AFTER mocks are declared
 import { onAuthStateChanged } from 'firebase/auth'
 import { AuthProvider, useAuthContext } from './AuthContext'
+import { setSentryUser } from './sentryClient'
 
 function TestConsumer() {
   const { user, loading } = useAuthContext()
@@ -23,6 +25,44 @@ function TestConsumer() {
 describe('AuthProvider', () => {
   beforeEach(() => {
     vi.mocked(onAuthStateChanged).mockReset()
+    vi.mocked(setSentryUser).mockReset()
+    localStorage.clear()
+  })
+
+  async function renderSignedOut() {
+    let captured: ((u: User | null) => void) | undefined
+    vi.mocked(onAuthStateChanged).mockImplementation((_auth, cb) => {
+      captured = cb as (u: User | null) => void
+      return vi.fn()
+    })
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>
+    )
+    await act(async () => {
+      captured?.(null)
+    })
+  }
+
+  it('identifies a guest to Sentry by name only, never by e-mail', async () => {
+    localStorage.setItem('htk_guest_name', 'Anna')
+    // Left behind by the time guests booked with an e-mail.
+    localStorage.setItem('htk_guest_email', 'anna@example.com')
+
+    await renderSignedOut()
+
+    expect(setSentryUser).toHaveBeenCalledTimes(1)
+    expect(setSentryUser).toHaveBeenCalledWith({ username: 'Anna' })
+  })
+
+  it('clears the Sentry user for a visitor without a saved guest name', async () => {
+    localStorage.setItem('htk_guest_email', 'anna@example.com')
+
+    await renderSignedOut()
+
+    expect(setSentryUser).toHaveBeenCalledTimes(1)
+    expect(setSentryUser).toHaveBeenCalledWith(null)
   })
 
   it('starts with loading=true and user=null before callback fires', () => {

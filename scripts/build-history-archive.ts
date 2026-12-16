@@ -60,7 +60,7 @@ async function main() {
     const base: BookingWithId = {
       id: doc.id,
       type: data['type'] as 'guest' | 'member',
-      ownerEmail: data['ownerEmail'] as string,
+      ownerEmail: data['ownerEmail'] as string | undefined,
       ownerUid: (data['ownerUid'] as string | null) ?? null,
       ownerDisplayName: data['ownerDisplayName'] as string,
       startTime: data['startTime'] as unknown as BookingWithId['startTime'],

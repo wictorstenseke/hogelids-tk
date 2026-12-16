@@ -203,7 +203,7 @@ describe('buildArchive keeps contact details out of the public archive', () => {
         mkBooking({
           id: 'm',
           endTime: END_2026,
-          ownerEmail: 'anna.berg@gmail.com',
+          ownerEmail: 'anna.berg@example.com',
           ownerDisplayName: 'Anna Berg',
         }),
       ],
@@ -211,6 +211,13 @@ describe('buildArchive keeps contact details out of the public archive', () => {
     )
     expect(archive.bookings[0].ownerEmail).toBe('')
     expect(archive.bookings[0].ownerDisplayName).toBe('Anna Berg')
+  })
+
+  it('archives a booking that stores no owner e-mail with an empty one', () => {
+    const booking = mkBooking({ id: 'new', endTime: END_2026 })
+    delete booking.ownerEmail
+    const archive = buildArchive([booking], 2027)
+    expect(archive.bookings[0].ownerEmail).toBe('')
   })
 
   it.each(['imported@htk.se', 'migrated@htk.se'])(
@@ -225,10 +232,10 @@ describe('buildArchive keeps contact details out of the public archive', () => {
   )
 
   it.each([
-    ['wictor@mail.se', 'wictor'],
-    ['anna.berg@gmail.com', 'anna.berg'],
-    ['  Erik@Hotmail.com ', 'Erik'],
-    ['@mail.se', 'Gäst'],
+    ['wictor@example.com', 'wictor'],
+    ['anna.berg@example.com', 'anna.berg'],
+    ['  Erik@Example.com ', 'Erik'],
+    ['@example.com', 'Gäst'],
     ['Anna Berg', 'Anna Berg'],
   ])('shows guest name %j as %j', (stored, shown) => {
     const archive = buildArchive(
@@ -237,7 +244,7 @@ describe('buildArchive keeps contact details out of the public archive', () => {
           id: 'g',
           endTime: END_2026,
           type: 'guest',
-          ownerEmail: 'wictor@mail.se',
+          ownerEmail: 'wictor@example.com',
           ownerDisplayName: stored,
         }),
       ],
@@ -255,7 +262,7 @@ describe('buildArchive keeps contact details out of the public archive', () => {
           ladderId: 'ladder-2026',
           playerAId: 'pa',
           playerBId: 'pb',
-          playerAName: 'kalle@mail.se',
+          playerAName: 'kalle@example.com',
           playerBName: 'Bob',
         }),
       ],
@@ -272,7 +279,7 @@ describe('buildArchive keeps contact details out of the public archive', () => {
           id: 'o',
           endTime: END_2026,
           opponentUid: 'uid-erik',
-          opponentDisplayName: 'erik@mail.se',
+          opponentDisplayName: 'erik@example.com',
         }),
       ],
       2027
@@ -311,7 +318,7 @@ describe('buildArchive keeps contact details out of the public archive', () => {
       mkLadder([
         {
           uid: 'u2',
-          displayName: 'kalle@mail.se',
+          displayName: 'kalle@example.com',
           position: 2,
           wins: 0,
           losses: 0,
@@ -333,26 +340,26 @@ describe('buildArchive keeps contact details out of the public archive', () => {
           id: 'guest',
           endTime: END_2026,
           type: 'guest',
-          ownerEmail: 'guest@mail.se',
-          ownerDisplayName: 'guest@mail.se',
+          ownerEmail: 'guest@example.com',
+          ownerDisplayName: 'guest@example.com',
         }),
         mkBooking({
           id: 'match',
           endTime: END_2026,
-          ownerEmail: 'owner@mail.se',
-          ownerDisplayName: 'owner@mail.se',
+          ownerEmail: 'owner@example.com',
+          ownerDisplayName: 'owner@example.com',
           ladderId: 'ladder-2026',
           playerAId: 'pa',
           playerBId: 'pb',
-          playerAName: 'a@mail.se',
-          playerBName: 'b@mail.se',
+          playerAName: 'a@example.com',
+          playerBName: 'b@example.com',
         }),
         mkBooking({
           id: 'friendly',
           endTime: END_2026,
-          ownerEmail: 'owner@mail.se',
+          ownerEmail: 'owner@example.com',
           opponentUid: 'uid-x',
-          opponentDisplayName: 'x@mail.se',
+          opponentDisplayName: 'x@example.com',
         }),
       ],
       2027,
@@ -360,7 +367,7 @@ describe('buildArchive keeps contact details out of the public archive', () => {
         mkLadder([
           {
             uid: 'u1',
-            displayName: 'p@mail.se',
+            displayName: 'p@example.com',
             phone: '0701234567',
             position: 1,
             wins: 0,

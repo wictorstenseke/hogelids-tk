@@ -113,6 +113,13 @@ function mapHttpsError(error: unknown): HttpsError {
   return new HttpsError('internal', 'Något gick fel.')
 }
 
+// A display name ends up on publicly readable bookings and ladder rows, so the
+// last-resort fallback is the part of the e-mail before the "@", never the
+// address itself.
+function emailLocalPart(email: string): string {
+  return email.split('@')[0].trim()
+}
+
 async function getUserSnapshot(
   uid: string,
   request: CallableRequest
@@ -126,7 +133,7 @@ async function getUserSnapshot(
   const displayName =
     optionalString(data['displayName']) ??
     optionalString(token?.['name']) ??
-    (email || uid)
+    (emailLocalPart(email) || uid)
 
   return {
     uid,

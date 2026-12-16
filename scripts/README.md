@@ -65,3 +65,43 @@ FIREBASE_PROJECT_ID=hogelids-tk-dev npm run backfill:names -- --apply   # dev
 ```
 
 Run for **both** `hogelids-tk-dev` and `hogelids-tk-prod`.
+
+## backfill:strip-emails
+
+One-off cleanup after bookings stopped storing e-mail addresses. The
+`bookings` collection is publicly readable, and documents written before that
+change still carry `ownerEmail` — and, for old guest bookings, the e-mail as
+`ownerDisplayName`. For every booking the script:
+
+- deletes `ownerEmail`, unless it is a legacy import marker
+  (`imported@htk.se` / `migrated@htk.se`) that the history UI filters on
+- cuts `ownerDisplayName`, `playerAName`, `playerBName` and
+  `opponentDisplayName` down to the part before the `@` when they contain one
+
+The per-booking decision is `planBookingContactCleanup` in
+`src/lib/bookingContactCleanup.ts`. The script prints counts only (scanned, to
+change, e-mails removed, names cut) — never names or addresses.
+
+**When to run:** once per project, after the release where bookings no longer
+write `ownerEmail` is live (Hosting and Functions), so no new documents with an
+e-mail are created afterwards. Safe to re-run; a clean collection reports 0 to
+change.
+
+**Auth:** same as `archive:build` (`GOOGLE_APPLICATION_CREDENTIALS` or
+`gcloud auth application-default login`).
+
+**Dry run first (default — no writes):**
+
+```bash
+npm run backfill:strip-emails                          # prod
+FIREBASE_PROJECT_ID=hogelids-tk-dev npm run backfill:strip-emails   # dev
+```
+
+**Apply:**
+
+```bash
+npm run backfill:strip-emails -- --apply               # prod
+FIREBASE_PROJECT_ID=hogelids-tk-dev npm run backfill:strip-emails -- --apply   # dev
+```
+
+Run for **both** `hogelids-tk-dev` and `hogelids-tk-prod`.

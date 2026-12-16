@@ -1,109 +1,170 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const {
-  mockCommit,
-  mockUpdate,
-  mockGetDocs,
-  mockWriteBatch,
-  mockQuery,
-  mockCollection,
-  mockWhere,
-  mockDoc,
-} = vi.hoisted(() => {
-  const mockCommit = vi.fn()
-  const mockUpdate = vi.fn()
-  const mockBatch = { update: mockUpdate, commit: mockCommit }
-  return {
-    mockCommit,
-    mockUpdate,
-    mockGetDocs: vi.fn(),
-    mockWriteBatch: vi.fn(() => mockBatch),
-    mockQuery: vi.fn((...args: unknown[]) => args),
-    mockCollection: vi.fn((...args: unknown[]) => args),
-    mockWhere: vi.fn((...args: unknown[]) => args),
-    mockDoc: vi.fn((...args: unknown[]) => args),
-  }
-})
+const { mockGetDoc, mockUpdateDoc, mockDoc } = vi.hoisted(() => ({
+  mockGetDoc: vi.fn(),
+  mockUpdateDoc: vi.fn(),
+  mockDoc: vi.fn((...args: unknown[]) => ({
+    path: args.slice(1).join('/'),
+  })),
+}))
 
 vi.mock('../lib/firebase', () => ({ db: {} }))
 
+// Only these three are mocked on purpose: the migration must not query the
+// collection (it used to look bookings up by e-mail).
 vi.mock('firebase/firestore', () => ({
-  getDocs: mockGetDocs,
-  writeBatch: mockWriteBatch,
-  query: mockQuery,
-  collection: mockCollection,
-  where: mockWhere,
+  getDoc: mockGetDoc,
+  updateDoc: mockUpdateDoc,
   doc: mockDoc,
 }))
 
 import { migrateGuestBookings } from './MigrationService'
+import { addBookingId, getBookingIds } from '../lib/GuestSession'
 
-function makeSnapshot(docs: { id: string; ref: unknown }[]) {
-  return { docs, empty: docs.length === 0 }
+type StoredBooking = { type: 'guest' | 'member' } | null
+
+// Bookings "in Firestore", keyed by id. null = document does not exist.
+function storeBookings(bookings: Record<string, StoredBooking>) {
+  mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+    const data = bookings[ref.path.replace('bookings/', '')] ?? null
+    return { exists: () => data !== null, data: () => data ?? undefined }
+  })
+}
+
+const CLAIM = {
+  type: 'member',
+  ownerUid: 'uid-abc',
+  ownerDisplayName: 'Member Name',
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockCommit.mockResolvedValue(undefined)
+  localStorage.clear()
+  mockUpdateDoc.mockResolvedValue(undefined)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
 describe('migrateGuestBookings', () => {
-  it('no matching bookings — commit not called', async () => {
-    mockGetDocs.mockResolvedValue(makeSnapshot([]))
+  it('no saved guest booking ids — nothing is read or written', async () => {
+    await migrateGuestBookings('uid-abc', 'Member Name')
 
-    await migrateGuestBookings('uid-123', 'user@example.com', 'Test User')
-
-    expect(mockCommit).not.toHaveBeenCalled()
+    expect(mockGetDoc).not.toHaveBeenCalled()
+    expect(mockUpdateDoc).not.toHaveBeenCalled()
   })
 
-  it('matching guest bookings — both updated with type member, ownerUid and ownerDisplayName', async () => {
-    const ref1 = { id: 'doc1' }
-    const ref2 = { id: 'doc2' }
-    mockGetDocs.mockResolvedValue(
-      makeSnapshot([
-        { id: 'doc1', ref: ref1 },
-        { id: 'doc2', ref: ref2 },
+  it('claims the saved guest bookings with exactly type, ownerUid and ownerDisplayName', async () => {
+    addBookingId('booking-1')
+    addBookingId('booking-2')
+    storeBookings({
+      'booking-1': { type: 'guest' },
+      'booking-2': { type: 'guest' },
+    })
+
+    await migrateGuestBookings('uid-abc', 'Member Name')
+
+    expect(mockUpdateDoc).toHaveBeenCalledTimes(2)
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: 'bookings/booking-1' },
+      CLAIM
+    )
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: 'bookings/booking-2' },
+      CLAIM
+    )
+    for (const [, payload] of mockUpdateDoc.mock.calls) {
+      expect(Object.keys(payload as object).sort()).toEqual([
+        'ownerDisplayName',
+        'ownerUid',
+        'type',
       ])
-    )
-
-    await migrateGuestBookings('uid-abc', 'member@example.com', 'Member Name')
-
-    expect(mockUpdate).toHaveBeenCalledTimes(2)
-    expect(mockUpdate).toHaveBeenCalledWith(ref1, {
-      type: 'member',
-      ownerUid: 'uid-abc',
-      ownerDisplayName: 'Member Name',
-    })
-    expect(mockUpdate).toHaveBeenCalledWith(ref2, {
-      type: 'member',
-      ownerUid: 'uid-abc',
-      ownerDisplayName: 'Member Name',
-    })
-    expect(mockCommit).toHaveBeenCalledTimes(1)
+    }
   })
 
-  it('query uses correct where clauses for type and email', async () => {
-    mockGetDocs.mockResolvedValue(makeSnapshot([]))
+  it('updates only guest bookings among the saved ids', async () => {
+    addBookingId('still-guest')
+    addBookingId('already-member')
+    addBookingId('deleted')
+    storeBookings({
+      'still-guest': { type: 'guest' },
+      'already-member': { type: 'member' },
+      deleted: null,
+    })
 
-    await migrateGuestBookings(
-      'uid-xyz',
-      'specific@example.com',
-      'Specific User'
-    )
+    await migrateGuestBookings('uid-abc', 'Member Name')
 
-    expect(mockWhere).toHaveBeenCalledWith('type', '==', 'guest')
-    expect(mockWhere).toHaveBeenCalledWith(
-      'ownerEmail',
-      '==',
-      'specific@example.com'
+    expect(mockUpdateDoc).toHaveBeenCalledTimes(1)
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: 'bookings/still-guest' },
+      CLAIM
     )
+  })
+
+  it('one failing write does not stop the others', async () => {
+    addBookingId('booking-1')
+    addBookingId('booking-2')
+    addBookingId('booking-3')
+    storeBookings({
+      'booking-1': { type: 'guest' },
+      'booking-2': { type: 'guest' },
+      'booking-3': { type: 'guest' },
+    })
+    mockUpdateDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'bookings/booking-2') throw new Error('denied')
+    })
+
+    await expect(
+      migrateGuestBookings('uid-abc', 'Member Name')
+    ).resolves.toBeUndefined()
+
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: 'bookings/booking-1' },
+      CLAIM
+    )
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: 'bookings/booking-3' },
+      CLAIM
+    )
+  })
+
+  it('one failing read does not stop the others', async () => {
+    addBookingId('booking-1')
+    addBookingId('booking-2')
+    mockGetDoc.mockImplementation(async (ref: { path: string }) => {
+      if (ref.path === 'bookings/booking-1') throw new Error('unavailable')
+      return { exists: () => true, data: () => ({ type: 'guest' }) }
+    })
+
+    await expect(
+      migrateGuestBookings('uid-abc', 'Member Name')
+    ).resolves.toBeUndefined()
+
+    expect(mockUpdateDoc).toHaveBeenCalledTimes(1)
+    expect(mockUpdateDoc).toHaveBeenCalledWith(
+      { path: 'bookings/booking-2' },
+      CLAIM
+    )
+  })
+
+  it('clears the saved ids afterwards, also when a write failed', async () => {
+    addBookingId('booking-1')
+    addBookingId('booking-2')
+    storeBookings({
+      'booking-1': { type: 'guest' },
+      'booking-2': { type: 'guest' },
+    })
+    mockUpdateDoc.mockRejectedValueOnce(new Error('denied'))
+
+    await migrateGuestBookings('uid-abc', 'Member Name')
+
+    expect(getBookingIds()).toEqual([])
   })
 
   it('errors are caught and do not throw', async () => {
-    mockGetDocs.mockRejectedValue(new Error('Firestore unavailable'))
+    addBookingId('booking-1')
+    mockGetDoc.mockRejectedValue(new Error('Firestore unavailable'))
 
     await expect(
-      migrateGuestBookings('uid-err', 'err@example.com', 'Err User')
+      migrateGuestBookings('uid-err', 'Err User')
     ).resolves.toBeUndefined()
   })
 })
