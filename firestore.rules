@@ -56,14 +56,31 @@ service cloud.firestore {
       allow create, update: if true;
     }
 
+    // Role a user document grants. A missing field means 'user'.
+    function roleOf(data) {
+      return data.get('role', 'user');
+    }
+
     // User profiles
     // - Authenticated users can read any profile
-    // - Users can write their own profile
+    // - Users can create their own profile, but only with role 'user'
+    // - Users can update their own profile, but never their own role
     // - Superusers can update any profile (e.g. role changes)
+    // - Nobody deletes profiles from the client
+    //
+    // `role` is the only thing standing between a member and the admin
+    // panel (isAdmin/isSuperuser above, and the Cloud Functions read it too),
+    // so it must never be writable by the document's owner.
     match /users/{uid} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
-      allow update: if isSuperuser();
+      allow create: if request.auth != null
+                    && request.auth.uid == uid
+                    && roleOf(request.resource.data) == 'user';
+      allow update: if isSuperuser()
+                    || (request.auth != null
+                        && request.auth.uid == uid
+                        && roleOf(request.resource.data) == roleOf(resource.data));
+      allow delete: if false;
     }
 
     // App settings
