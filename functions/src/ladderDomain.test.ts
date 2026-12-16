@@ -148,7 +148,6 @@ describe('buildLadderMatchDraft', () => {
     expect(draft).toMatchObject({
       type: 'member',
       ownerUid: 'challenger',
-      ownerEmail: 'challenger@example.com',
       ownerDisplayName: 'Trusted Challenger',
       ladderId: 'ladder-1',
       playerAId: 'challenger',
@@ -159,6 +158,9 @@ describe('buildLadderMatchDraft', () => {
       winnerId: null,
       ladderComment: null,
     })
+    // The draft is written to a publicly readable booking as is.
+    expect(draft).not.toHaveProperty('ownerEmail')
+    expect(JSON.stringify(draft)).not.toContain('@')
   })
 
   it('rejects closed or ineligible challenges', () => {

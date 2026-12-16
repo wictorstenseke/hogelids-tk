@@ -11,6 +11,7 @@ import {
 } from '../../services/BookingService'
 import { LADDER_MATCHES_QUERY_KEY } from '../../services/LadderService'
 import { formatTimeDisplay } from '../../lib/formatTimeDisplay'
+import { nameWithoutEmail } from '../../lib/displayName'
 import type { AuthUser } from '../../lib/useAuth'
 import { useToast } from '../../lib/ToastContext'
 import { LadderChallengeCancelSheet } from './LadderChallengeCancelSheet'
@@ -33,48 +34,55 @@ function formatShortDateLabel(date: Date): string {
 
 function getBookingLabel(
   booking: BookingWithId,
-  guestEmail: string | null,
+  guestBookingIds: readonly string[],
   user: AuthUser | null
 ): string {
+  // Every name goes through nameWithoutEmail: old bookings can still carry an
+  // e-mail as name. A stored owner e-mail is never used as a label.
+  const ownerName = nameWithoutEmail(booking.ownerDisplayName)
   if (booking.playerAId) {
     if (!user) return 'Stegmatch'
-    return `${booking.playerAName} vs ${booking.playerBName}`
+    return `${nameWithoutEmail(booking.playerAName)} vs ${nameWithoutEmail(booking.playerBName)}`
   }
   if (booking.opponentDisplayName && user) {
     const ownerLabel =
       booking.type === 'member' && user.uid === booking.ownerUid
-        ? (user.displayName ?? booking.ownerDisplayName)
-        : booking.ownerDisplayName
-    return `${ownerLabel} vs ${booking.opponentDisplayName}`
+        ? (nameWithoutEmail(user.displayName) ?? ownerName)
+        : ownerName
+    return `${ownerLabel} vs ${nameWithoutEmail(booking.opponentDisplayName)}`
   }
   if (user) {
     if (booking.type === 'member' && user.uid === booking.ownerUid) {
-      return user.displayName ?? 'Din bokning'
+      return nameWithoutEmail(user.displayName) ?? 'Din bokning'
     }
     if (booking.type === 'member') {
-      return booking.ownerDisplayName || booking.ownerEmail || 'Okänd'
+      return ownerName || 'Okänd'
     }
-    return booking.ownerEmail || 'Gäst'
+    return ownerName || 'Gäst'
   }
-  if (guestEmail && booking.ownerEmail === guestEmail) {
+  if (isOwnBooking(booking, null, guestBookingIds)) {
     return 'Din bokning'
   }
   if (booking.type === 'member') {
     return 'Medlem'
   }
-  return booking.ownerEmail || 'Gäst'
+  return ownerName || 'Gäst'
 }
 
 interface BookingItemProps {
   booking: BookingWithId
-  guestEmail: string | null
+  guestBookingIds: readonly string[]
   user: AuthUser | null
 }
 
-export function BookingItem({ booking, guestEmail, user }: BookingItemProps) {
+export function BookingItem({
+  booking,
+  guestBookingIds,
+  user,
+}: BookingItemProps) {
   const isLadder = !!booking.playerAId
-  const label = getBookingLabel(booking, guestEmail, user)
-  const ownBooking = isOwnBooking(booking, user, guestEmail)
+  const label = getBookingLabel(booking, guestBookingIds, user)
+  const ownBooking = isOwnBooking(booking, user, guestBookingIds)
   const deletable = canDeleteBooking(booking, user)
 
   const queryClient = useQueryClient()

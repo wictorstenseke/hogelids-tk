@@ -9,6 +9,7 @@ import {
 import { setDoc, doc, Timestamp } from 'firebase/firestore'
 import { auth, db } from '../lib/firebase'
 import * as GuestSession from '../lib/GuestSession'
+import { nameWithoutEmail } from '../lib/displayName'
 import { migrateGuestBookings } from './MigrationService'
 
 export type UserRole = 'user' | 'admin' | 'superuser'
@@ -46,20 +47,19 @@ export async function signUp(
     createdAt: Timestamp.now(),
     role: 'user' as UserRole,
   } satisfies Omit<UserProfile, 'uid'>)
-  await migrateGuestBookings(user.uid, email, displayName)
+  await migrateGuestBookings(user.uid, displayName)
   return user.uid
 }
 
 // Signs in with email/password (persistent session — Firebase default).
-// Migrates any guest bookings matching this email to the member account.
+// Migrates the guest bookings made in this browser to the member account.
 export async function signIn(email: string, password: string): Promise<string> {
   const credential = await signInWithEmailAndPassword(auth, email, password)
-  const guestEmail = GuestSession.getEmail()
-  if (guestEmail?.toLowerCase() === email.toLowerCase()) {
+  if (GuestSession.getBookingIds().length > 0) {
     await migrateGuestBookings(
       credential.user.uid,
-      email,
-      credential.user.displayName ?? email
+      // The name ends up on publicly readable bookings — never an address.
+      nameWithoutEmail(credential.user.displayName || email)
     )
   }
   return credential.user.uid

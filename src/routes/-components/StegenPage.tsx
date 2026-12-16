@@ -1222,7 +1222,6 @@ export function StegenPage() {
           {
             id: bookingId,
             type: 'member',
-            ownerEmail: user.email,
             ownerUid: user.uid,
             ownerDisplayName: user.displayName,
             startTime: Timestamp.fromDate(start),

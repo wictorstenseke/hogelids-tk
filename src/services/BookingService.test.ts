@@ -219,6 +219,26 @@ describe('mapBookingSnapshot', () => {
     expect(result.ladderId).toBeUndefined()
   })
 
+  it('maps a booking without ownerEmail (new bookings store none)', () => {
+    const fakeSnap = {
+      id: 'no-email',
+      data: () => ({
+        type: 'guest',
+        ownerUid: null,
+        ownerDisplayName: 'Anna',
+        startTime: Timestamp.fromDate(new Date('2026-03-20T10:00:00')),
+        endTime: Timestamp.fromDate(new Date('2026-03-20T12:00:00')),
+        createdAt: Timestamp.fromDate(new Date()),
+      }),
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = mapBookingSnapshot(fakeSnap as any)
+
+    expect(result.ownerEmail).toBeUndefined()
+    expect(result.ownerDisplayName).toBe('Anna')
+  })
+
   it('maps a ladder booking snapshot and includes ladder fields', () => {
     const fakeSnap = {
       id: 'ladder-booking-1',
@@ -251,50 +271,70 @@ describe('mapBookingSnapshot', () => {
 })
 
 describe('isOwnBooking', () => {
-  it('guest matches by email', () => {
-    const b = makeGuestBooking({ ownerEmail: 'g@example.com' })
-    expect(isOwnBooking(b, null, 'g@example.com')).toBe(true)
+  it('guest booking is own when its id is among the saved guest booking ids', () => {
+    const b = makeGuestBooking({ id: 'booking-1' })
+    expect(isOwnBooking(b, null, ['booking-0', 'booking-1'])).toBe(true)
   })
 
-  it('guest email mismatch → false', () => {
-    const b = makeGuestBooking({ ownerEmail: 'g@example.com' })
-    expect(isOwnBooking(b, null, 'other@example.com')).toBe(false)
+  it('a saved id whose booking has since become a member booking is not own', () => {
+    // After sign-up the booking belongs to the account; a signed-out visitor
+    // in the same tab must not see it as theirs.
+    const b = makeMemberBooking({ id: 'booking-1', ownerUid: 'uid-1' })
+    expect(isOwnBooking(b, null, ['booking-1'])).toBe(false)
+  })
+
+  it('guest booking with an id that was not saved → false', () => {
+    const b = makeGuestBooking({ id: 'booking-1' })
+    expect(isOwnBooking(b, null, ['booking-2'])).toBe(false)
+  })
+
+  it('guest booking is not recognised by a stored e-mail any more', () => {
+    const b = makeGuestBooking({
+      id: 'booking-1',
+      ownerEmail: 'g@example.com',
+    })
+    expect(isOwnBooking(b, null, [])).toBe(false)
+  })
+
+  it('saved guest booking ids are ignored for a signed-in user', () => {
+    const b = makeGuestBooking({ id: 'booking-1' })
+    expect(isOwnBooking(b, { uid: 'uid-1' }, ['booking-1'])).toBe(false)
   })
 
   it('member matches by ownerUid', () => {
     const b = makeMemberBooking({ ownerUid: 'uid-1' })
-    expect(isOwnBooking(b, { uid: 'uid-1' }, null)).toBe(true)
+    expect(isOwnBooking(b, { uid: 'uid-1' }, [])).toBe(true)
   })
 
   it('member uid mismatch → false', () => {
     const b = makeMemberBooking({ ownerUid: 'uid-1' })
-    expect(isOwnBooking(b, { uid: 'uid-2' }, null)).toBe(false)
+    expect(isOwnBooking(b, { uid: 'uid-2' }, [])).toBe(false)
   })
 
   it('ladder participant A is own booking', () => {
     const b = makeMemberBooking({ playerAId: 'uid-a', playerBId: 'uid-b' })
-    expect(isOwnBooking(b, { uid: 'uid-a' }, null)).toBe(true)
+    expect(isOwnBooking(b, { uid: 'uid-a' }, [])).toBe(true)
   })
 
   it('ladder participant B is own booking', () => {
     const b = makeMemberBooking({ playerAId: 'uid-a', playerBId: 'uid-b' })
-    expect(isOwnBooking(b, { uid: 'uid-b' }, null)).toBe(true)
+    expect(isOwnBooking(b, { uid: 'uid-b' }, [])).toBe(true)
   })
 
   it('non-participant is not own booking', () => {
     const b = makeMemberBooking({ playerAId: 'uid-a', playerBId: 'uid-b' })
-    expect(isOwnBooking(b, { uid: 'uid-c' }, null)).toBe(false)
+    expect(isOwnBooking(b, { uid: 'uid-c' }, [])).toBe(false)
   })
 
-  it('no user and no guestEmail → false', () => {
+  it('no user and no saved guest booking ids → false', () => {
     const b = makeMemberBooking()
-    expect(isOwnBooking(b, null, null)).toBe(false)
+    expect(isOwnBooking(b, null, [])).toBe(false)
   })
 
   it('logged-in user with matching uid does not own a guest booking', () => {
     // Guest booking whose ownerUid happens to match the logged-in user's uid
     const b = makeGuestBooking({ ownerUid: 'uid-1' })
-    expect(isOwnBooking(b, { uid: 'uid-1' }, null)).toBe(false)
+    expect(isOwnBooking(b, { uid: 'uid-1' }, [])).toBe(false)
   })
 })
 

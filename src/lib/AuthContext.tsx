@@ -39,14 +39,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           })
         } else {
           setUser(null)
-          // Fall back to guest identity if present
-          const guestEmail = GuestSession.getEmail()
+          // Fall back to guest identity if present — name only, never an e-mail
           const guestName = GuestSession.getName()
-          if (guestEmail) {
-            setSentryUser({
-              email: guestEmail,
-              username: guestName ?? undefined,
-            })
+          if (guestName) {
+            setSentryUser({ username: guestName })
           } else {
             setSentryUser(null)
           }

@@ -31,6 +31,7 @@ import {
   type LoadedArchive,
 } from '../../services/HistoryArchiveService'
 import { formatTimeDisplay } from '../../lib/formatTimeDisplay'
+import { nameWithoutEmail } from '../../lib/displayName'
 import { msUntilMidnight } from '../../lib/msUntilMidnight'
 import { computeStats } from './historyStats'
 
@@ -60,14 +61,16 @@ function formatHistoryDateLabel(booking: BookingWithId): string {
   })
 }
 
+// This year's rows are read live from Firestore, where old bookings can still
+// carry an e-mail as name — every name goes through nameWithoutEmail.
 function historyBookingLabel(booking: BookingWithId): string {
   if (booking.playerAId) {
-    return `${booking.playerAName} vs ${booking.playerBName}`
+    return `${nameWithoutEmail(booking.playerAName)} vs ${nameWithoutEmail(booking.playerBName)}`
   }
   if (booking.opponentDisplayName) {
-    return `${booking.ownerDisplayName} vs ${booking.opponentDisplayName}`
+    return `${nameWithoutEmail(booking.ownerDisplayName)} vs ${nameWithoutEmail(booking.opponentDisplayName)}`
   }
-  return booking.ownerDisplayName ?? ''
+  return nameWithoutEmail(booking.ownerDisplayName) ?? ''
 }
 
 type Tab = 'statistik' | 'historik'

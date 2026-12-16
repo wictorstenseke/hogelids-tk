@@ -33,7 +33,6 @@ export interface ChallengeEligibility {
 export interface LadderMatchDraft {
   type: 'member'
   ownerUid: string
-  ownerEmail: string
   ownerDisplayName: string
   startTime: Date
   endTime: Date
@@ -244,7 +243,6 @@ export function buildLadderMatchDraft(input: {
   return {
     type: 'member',
     ownerUid: challenger.uid,
-    ownerEmail: challenger.email,
     ownerDisplayName: challenger.displayName,
     startTime,
     endTime,
